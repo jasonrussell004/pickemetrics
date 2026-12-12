@@ -1,0 +1,961 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <style>
+    /* Matches the light-on-transparent look of Google Sites embeds. */
+    :root {
+      color-scheme: light;
+      --bg: #ffffff;
+      --card: #f8f9fb;
+      --border: #dde2e8;
+      --divider: #c5ccd6;
+      --text: #111827;
+      --muted: #5f6672;
+      --accent: #007bff;
+      --win-bg: #e6f4ea;
+      --win-text: #137333;
+      --loss-bg: #fce8e6;
+      --loss-text: #b3261e;
+      --gold-bg: #fef7e0;
+      --gold-text: #8c5a00;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: transparent;
+      color: var(--text);
+      font: 14px/1.45 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+    .wrap {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 8px 10px 24px;
+    }
+    .meta-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .meta-bar label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      color: var(--text);
+      font-weight: 500;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    @media (max-width: 720px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 420px) {
+      .kpi-grid { grid-template-columns: 1fr; }
+    }
+    .kpi {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .kpi-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin-bottom: 4px;
+      font-weight: 600;
+    }
+    .kpi-val {
+      font-size: 19px;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.2;
+    }
+    .kpi-sub {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+    .section {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      margin-bottom: 16px;
+    }
+    .section-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .section h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+    }
+    .seg-group {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      overflow: hidden;
+      background: var(--card);
+    }
+    .seg-group button {
+      border: 0;
+      background: transparent;
+      color: var(--text);
+      padding: 5px 12px;
+      font: 600 12px/1 inherit;
+      cursor: pointer;
+    }
+    .seg-group button.active {
+      background: var(--accent);
+      color: #fff;
+    }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      font: 500 12px/1.2 inherit;
+      color: var(--text);
+      cursor: pointer;
+      user-select: none;
+    }
+    .pill.muted { opacity: 0.42; }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .chart-box {
+      position: relative;
+      width: 100%;
+    }
+    .chart-box svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    .tooltip {
+      position: absolute;
+      pointer-events: none;
+      background: rgba(17, 24, 39, 0.94);
+      color: #fff;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 12px;
+      line-height: 1.4;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+      z-index: 10;
+      min-width: 155px;
+      display: none;
+    }
+    .tooltip-title {
+      font-weight: 700;
+      margin-bottom: 4px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.18);
+      padding-bottom: 3px;
+    }
+    .tooltip-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .tooltip-name {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .table-scroll {
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th, td {
+      padding: 7px 9px;
+      border-bottom: 1px solid var(--border);
+      text-align: right;
+      white-space: nowrap;
+    }
+    th:first-child, td:first-child {
+      text-align: left;
+    }
+    thead th {
+      background: var(--card);
+      font-weight: 700;
+      font-size: 12px;
+      color: var(--muted);
+      border-bottom: 2px solid var(--divider);
+      user-select: none;
+    }
+    thead th.sortable { cursor: pointer; }
+    thead th.sortable:hover { color: var(--text); }
+    thead th.sort-active { color: var(--accent); }
+    tbody tr:hover td { background: #f9fafb; }
+    .badge {
+      display: inline-block;
+      font-size: 10px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 999px;
+      margin-left: 5px;
+      vertical-align: middle;
+    }
+    .badge-inelig { background: #fce8e6; color: #b3261e; }
+    .badge-live { background: #e8f0fe; color: #1967d2; }
+    .cell-winner {
+      background: var(--gold-bg) !important;
+      color: var(--gold-text);
+      font-weight: 700;
+    }
+    .cell-win {
+      background: var(--win-bg);
+      color: var(--win-text);
+      font-weight: 600;
+    }
+    .cell-loss {
+      background: var(--loss-bg);
+      color: var(--loss-text);
+      font-weight: 600;
+    }
+    .sub-num {
+      display: block;
+      font-size: 11px;
+      color: var(--muted);
+      font-weight: 400;
+    }
+    .deep-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    select {
+      padding: 6px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg);
+      color: var(--text);
+      font: 600 13px/1.2 inherit;
+    }
+    .deep-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-top: 12px;
+    }
+    @media (max-width: 720px) {
+      .deep-grid { grid-template-columns: 1fr; }
+    }
+    .subcard {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+    }
+    .subcard h3 {
+      margin: 0 0 8px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .team-split {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    @media (max-width: 480px) {
+      .team-split { grid-template-columns: 1fr; }
+    }
+    .mini-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      font-size: 12.5px;
+    }
+    .mini-list li {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 4px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .mini-list li:last-child { border-bottom: 0; }
+    .tag-good { color: var(--win-text); font-weight: 700; }
+    .tag-bad { color: var(--loss-text); font-weight: 700; }
+    .muted-note { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
+    .empty { color: var(--muted); text-align: center; padding: 24px; }
+  </style>
+</head>
+<body>
+  <div class="wrap" id="app"></div>
+
+  <script>
+    var STATS = <?!= statsJson ?>;
+
+    var PALETTE = [
+      "#007bff", "#e53935", "#2e7d32", "#fb8c00", "#8e24aa",
+      "#00897b", "#3949ab", "#d81b60", "#6d4c41", "#546e7a"
+    ];
+
+    var state = {
+      includeIneligible: false,
+      chartMode: "cumulative", // "cumulative" | "weekly"
+      hiddenPlayers: {},
+      sortKey: "pct",
+      sortDir: "desc",
+      selectedPlayer: null
+    };
+
+    var playerColors = {};
+    (STATS.players || []).forEach(function(p, idx) {
+      playerColors[p.name] = PALETTE[idx % PALETTE.length];
+    });
+
+    if (STATS.players && STATS.players.length > 0) {
+      state.selectedPlayer = STATS.players[0].name;
+    }
+
+    function el(tag, attrs, children) {
+      var node = document.createElement(tag);
+      if (attrs) {
+        Object.keys(attrs).forEach(function(k) {
+          if (k === "className") node.className = attrs[k];
+          else if (k === "text") node.textContent = attrs[k];
+          else if (k.indexOf("on") === 0) node.addEventListener(k.slice(2).toLowerCase(), attrs[k]);
+          else node.setAttribute(k, attrs[k]);
+        });
+      }
+      (children || []).forEach(function(child) {
+        if (child === null || child === undefined) return;
+        if (typeof child === "string") node.appendChild(document.createTextNode(child));
+        else node.appendChild(child);
+      });
+      return node;
+    }
+
+    function svgEl(tag, attrs) {
+      var node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+      if (attrs) {
+        Object.keys(attrs).forEach(function(k) { node.setAttribute(k, String(attrs[k])); });
+      }
+      return node;
+    }
+
+    function visiblePlayers() {
+      return (STATS.players || []).filter(function(p) {
+        return state.includeIneligible || p.eligible;
+      });
+    }
+
+    function formatWLT(rec) {
+      if (!rec) return "—";
+      var total = rec.w + rec.l + rec.t;
+      if (total === 0) return "—";
+      return rec.t > 0 ? (rec.w + "-" + rec.l + "-" + rec.t) : (rec.w + "-" + rec.l);
+    }
+
+    function shortWeekLabel(name) {
+      return String(name || "")
+        .replace(/^Preseason Week\s+/i, "Pre ")
+        .replace(/^Postseason Week\s+/i, "Post ")
+        .replace(/^Week\s+/i, "W");
+    }
+
+    // ---------------------------------------------------------------
+    // 1. KPI Strip
+    // ---------------------------------------------------------------
+    function renderKpis() {
+      var h = STATS.highlights || {};
+      var cards = [];
+
+      cards.push(el("div", { className: "kpi" }, [
+        el("div", { className: "kpi-label", text: "Season Leader" }),
+        el("div", { className: "kpi-val", text: h.leader ? h.leader.name : "—" }),
+        el("div", {
+          className: "kpi-sub",
+          text: h.leader ? (h.leader.pct.toFixed(2) + "% (" + h.leader.earned.toFixed(1) + " / " + h.leader.attempted.toFixed(0) + " pts)") : ""
+        })
+      ]));
+
+      cards.push(el("div", { className: "kpi" }, [
+        el("div", { className: "kpi-label", text: "Most Weekly Wins" }),
+        el("div", { className: "kpi-val", text: h.mostWins ? h.mostWins.names.join(", ") : "—" }),
+        el("div", {
+          className: "kpi-sub",
+          text: h.mostWins ? (h.mostWins.wins + (h.mostWins.wins === 1 ? " week won" : " weeks won")) : "No completed weeks yet"
+        })
+      ]));
+
+      cards.push(el("div", { className: "kpi" }, [
+        el("div", { className: "kpi-label", text: "Best Single Week" }),
+        el("div", { className: "kpi-val", text: h.bestSingleWeek ? (h.bestSingleWeek.pct.toFixed(1) + "%") : "—" }),
+        el("div", {
+          className: "kpi-sub",
+          text: h.bestSingleWeek ? (h.bestSingleWeek.name + " · " + h.bestSingleWeek.week + " (" + h.bestSingleWeek.score.toFixed(2) + "/" + h.bestSingleWeek.possible.toFixed(0) + ")") : ""
+        })
+      ]));
+
+      cards.push(el("div", { className: "kpi" }, [
+        el("div", { className: "kpi-label", text: "Best Weekly Double" }),
+        el("div", { className: "kpi-val", text: h.bestDouble ? (h.bestDouble.pct.toFixed(1) + "%") : "—" }),
+        el("div", {
+          className: "kpi-sub",
+          text: h.bestDouble ? (h.bestDouble.name + " (" + h.bestDouble.hits + "/" + h.bestDouble.attempts + " hit)") : "Needs 3+ double picks"
+        })
+      ]));
+
+      return el("div", { className: "kpi-grid" }, cards);
+    }
+
+    // ---------------------------------------------------------------
+    // 2. Interactive SVG Trend Chart
+    // ---------------------------------------------------------------
+    function renderTrendSection() {
+      var players = visiblePlayers();
+      var weeks = STATS.weeks || [];
+
+      var cumBtn = el("button", {
+        type: "button",
+        className: state.chartMode === "cumulative" ? "active" : "",
+        text: "Cumulative %",
+        onClick: function() { state.chartMode = "cumulative"; render(); }
+      });
+      var wkBtn = el("button", {
+        type: "button",
+        className: state.chartMode === "weekly" ? "active" : "",
+        text: "Weekly %",
+        onClick: function() { state.chartMode = "weekly"; render(); }
+      });
+
+      var legend = el("div", { className: "legend" }, players.map(function(p) {
+        var isHidden = Boolean(state.hiddenPlayers[p.name]);
+        var pill = el("button", {
+          type: "button",
+          className: "pill" + (isHidden ? " muted" : ""),
+          onClick: function() {
+            state.hiddenPlayers[p.name] = !state.hiddenPlayers[p.name];
+            render();
+          }
+        }, [
+          el("span", { className: "dot", style: "background:" + playerColors[p.name] }),
+          p.name
+        ]);
+        return pill;
+      }));
+
+      var activePlayers = players.filter(function(p) { return !state.hiddenPlayers[p.name]; });
+      var chartBox = el("div", { className: "chart-box" });
+
+      // Filter weeks that have at least one numeric point for active players
+      var metricKey = state.chartMode === "cumulative" ? "cumPct" : "pct";
+      var minVal = Infinity;
+      var maxVal = -Infinity;
+
+      activePlayers.forEach(function(p) {
+        weeks.forEach(function(w) {
+          var s = w.scores[p.name];
+          if (s && s[metricKey] !== null && s[metricKey] !== undefined) {
+            if (s[metricKey] < minVal) minVal = s[metricKey];
+            if (s[metricKey] > maxVal) maxVal = s[metricKey];
+          }
+        });
+      });
+
+      if (!isFinite(minVal) || weeks.length === 0) {
+        chartBox.appendChild(el("div", { className: "empty", text: "Select at least one player to view trends." }));
+      } else {
+        var yMin = Math.max(0, Math.floor((minVal - 4) / 5) * 5);
+        var yMax = Math.min(100, Math.ceil((maxVal + 4) / 5) * 5);
+        if (yMax - yMin < 10) {
+          yMin = Math.max(0, yMin - 5);
+          yMax = Math.min(100, yMax + 5);
+        }
+
+        var W = 860, H = 280;
+        var padL = 46, padR = 18, padT = 14, padB = 34;
+        var plotW = W - padL - padR;
+        var plotH = H - padT - padB;
+
+        var xFor = function(idx) {
+          if (weeks.length <= 1) return padL + plotW / 2;
+          return padL + (idx / (weeks.length - 1)) * plotW;
+        };
+        var yFor = function(val) {
+          return padT + ((yMax - val) / (yMax - yMin)) * plotH;
+        };
+
+        var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": "Season Point Percentage Trend" });
+
+        // Horizontal gridlines
+        var steps = 5;
+        for (var sIdx = 0; sIdx <= steps; sIdx++) {
+          var val = yMin + ((yMax - yMin) * sIdx) / steps;
+          var y = yFor(val);
+          svg.appendChild(svgEl("line", {
+            x1: padL, y1: y, x2: W - padR, y2: y,
+            stroke: "#e5e7eb", "stroke-width": 1
+          }));
+          var label = svgEl("text", {
+            x: padL - 8, y: y + 4,
+            "text-anchor": "end", fill: "#6b7280", "font-size": 11
+          });
+          label.textContent = Math.round(val) + "%";
+          svg.appendChild(label);
+        }
+
+        // X-axis week labels
+        weeks.forEach(function(w, i) {
+          var x = xFor(i);
+          var t = svgEl("text", {
+            x: x, y: H - 10,
+            "text-anchor": "middle", fill: "#6b7280", "font-size": 11
+          });
+          t.textContent = shortWeekLabel(w.name) + (w.isFinalized ? "" : "*");
+          svg.appendChild(t);
+        });
+
+        // Crosshair line (hidden until hover)
+        var crosshair = svgEl("line", {
+          x1: 0, y1: padT, x2: 0, y2: padT + plotH,
+          stroke: "#9ca3af", "stroke-width": 1, "stroke-dasharray": "4,3",
+          visibility: "hidden"
+        });
+        svg.appendChild(crosshair);
+
+        // Plot series per player
+        activePlayers.forEach(function(p) {
+          var color = playerColors[p.name];
+          var dParts = [];
+          var penDown = false;
+          var points = [];
+
+          weeks.forEach(function(w, i) {
+            var entry = w.scores[p.name];
+            var v = entry ? entry[metricKey] : null;
+            if (v === null || v === undefined) {
+              penDown = false;
+              return;
+            }
+            var x = xFor(i);
+            var y = yFor(v);
+            dParts.push((penDown ? "L" : "M") + x.toFixed(1) + "," + y.toFixed(1));
+            penDown = true;
+            points.push({ x: x, y: y, v: v });
+          });
+
+          if (dParts.length > 0) {
+            svg.appendChild(svgEl("path", {
+              d: dParts.join(" "),
+              fill: "none",
+              stroke: color,
+              "stroke-width": 2.4,
+              "stroke-linejoin": "round",
+              "stroke-linecap": "round"
+            }));
+          }
+
+          points.forEach(function(pt) {
+            svg.appendChild(svgEl("circle", {
+              cx: pt.x.toFixed(1),
+              cy: pt.y.toFixed(1),
+              r: 3.3,
+              fill: color,
+              stroke: "#ffffff",
+              "stroke-width": 1.2
+            }));
+          });
+        });
+
+        var tooltip = el("div", { className: "tooltip" });
+
+        // Hover hit columns per week
+        var colW = weeks.length > 1 ? plotW / (weeks.length - 1) : plotW;
+        weeks.forEach(function(w, i) {
+          var cx = xFor(i);
+          var hit = svgEl("rect", {
+            x: Math.max(padL, cx - colW / 2),
+            y: padT,
+            width: colW,
+            height: plotH,
+            fill: "transparent",
+            style: "cursor:crosshair"
+          });
+
+          hit.addEventListener("mouseenter", function() {
+            crosshair.setAttribute("x1", cx);
+            crosshair.setAttribute("x2", cx);
+            crosshair.setAttribute("visibility", "visible");
+
+            var rows = activePlayers
+              .map(function(p) {
+                var s = w.scores[p.name];
+                return s && s[metricKey] !== null && s[metricKey] !== undefined
+                  ? { name: p.name, val: s[metricKey], color: playerColors[p.name] }
+                  : null;
+              })
+              .filter(Boolean)
+              .sort(function(a, b) { return b.val - a.val; });
+
+            tooltip.textContent = "";
+            tooltip.appendChild(el("div", {
+              className: "tooltip-title",
+              text: w.name + (w.isFinalized ? "" : " (Live)")
+            }));
+            rows.forEach(function(r) {
+              tooltip.appendChild(el("div", { className: "tooltip-row" }, [
+                el("span", { className: "tooltip-name" }, [
+                  el("span", { className: "dot", style: "background:" + r.color }),
+                  r.name
+                ]),
+                el("strong", { text: r.val.toFixed(1) + "%" })
+              ]));
+            });
+
+            tooltip.style.display = "block";
+            var pctX = cx / W;
+            tooltip.style.top = "10px";
+            if (pctX > 0.6) {
+              tooltip.style.left = "auto";
+              tooltip.style.right = ((1 - pctX) * 100 + 2).toFixed(1) + "%";
+            } else {
+              tooltip.style.right = "auto";
+              tooltip.style.left = (pctX * 100 + 2).toFixed(1) + "%";
+            }
+          });
+
+          svg.appendChild(hit);
+        });
+
+        svg.addEventListener("mouseleave", function() {
+          crosshair.setAttribute("visibility", "hidden");
+          tooltip.style.display = "none";
+        });
+
+        chartBox.appendChild(svg);
+        chartBox.appendChild(tooltip);
+      }
+
+      return el("div", { className: "section" }, [
+        el("div", { className: "section-head" }, [
+          el("h2", { text: "Season Point % Trend" }),
+          el("div", { className: "seg-group" }, [cumBtn, wkBtn])
+        ]),
+        legend,
+        chartBox,
+        el("p", { className: "muted-note", text: "Click any player chip to show/hide their line. Hover over a week to compare. * = week still in progress." })
+      ]);
+    }
+
+    // ---------------------------------------------------------------
+    // 3. Sortable Player Performance Breakdown
+    // ---------------------------------------------------------------
+    function sortValue(p, key) {
+      if (key === "name") return p.name.toLowerCase();
+      if (key === "bestWeek") return p.bestWeek ? p.bestWeek.pct : -1;
+      if (key === "worstWeek") return p.worstWeek ? p.worstWeek.pct : -1;
+      if (key === "doublePct") return p.doublePct !== null ? p.doublePct : -1;
+      if (key === "last3Pct") return p.last3Pct !== null ? p.last3Pct : -1;
+      if (key === "vsVegas") {
+        if (!p.vsVegas) return -1;
+        var tot = p.vsVegas.w + p.vsVegas.l + p.vsVegas.t;
+        return tot > 0 ? (p.vsVegas.w + 0.5 * p.vsVegas.t) / tot : -1;
+      }
+      return p[key] !== null && p[key] !== undefined ? p[key] : -1;
+    }
+
+    function renderBreakdownSection() {
+      var cols = [
+        { key: "name", label: "Player" },
+        { key: "pct", label: "Point %" },
+        { key: "wins", label: "1st" },
+        { key: "podiums", label: "Top 3" },
+        { key: "bestWeek", label: "Best Week" },
+        { key: "worstWeek", label: "Worst Week" },
+        { key: "doublePct", label: "Double %" },
+        { key: "vsVegas", label: "vs Vegas" },
+        { key: "last3Pct", label: "Last 3 Wks" }
+      ];
+
+      var players = visiblePlayers().slice().sort(function(a, b) {
+        var av = sortValue(a, state.sortKey);
+        var bv = sortValue(b, state.sortKey);
+        var cmp = typeof av === "string" ? av.localeCompare(bv) : (av - bv);
+        return state.sortDir === "asc" ? cmp : -cmp;
+      });
+
+      var theadRow = el("tr", null, cols.map(function(c) {
+        var active = state.sortKey === c.key;
+        var arrow = active ? (state.sortDir === "asc" ? " ▲" : " ▼") : "";
+        return el("th", {
+          className: "sortable" + (active ? " sort-active" : ""),
+          text: c.label + arrow,
+          onClick: function() {
+            if (state.sortKey === c.key) {
+              state.sortDir = state.sortDir === "desc" ? "asc" : "desc";
+            } else {
+              state.sortKey = c.key;
+              state.sortDir = c.key === "name" ? "asc" : "desc";
+            }
+            render();
+          }
+        });
+      }));
+
+      var tbodyRows = players.map(function(p) {
+        var nameCell = el("td", null, [
+          el("span", { className: "dot", style: "display:inline-block;margin-right:6px;background:" + playerColors[p.name] }),
+          el("strong", { text: p.name }),
+          !p.eligible ? el("span", { className: "badge badge-inelig", text: "Ineligible" }) : null
+        ]);
+
+        var bestCell = p.bestWeek
+          ? el("td", null, [p.bestWeek.pct.toFixed(1) + "%", el("span", { className: "sub-num", text: shortWeekLabel(p.bestWeek.week) })])
+          : el("td", { text: "—" });
+
+        var worstCell = p.worstWeek
+          ? el("td", null, [p.worstWeek.pct.toFixed(1) + "%", el("span", { className: "sub-num", text: shortWeekLabel(p.worstWeek.week) })])
+          : el("td", { text: "—" });
+
+        var doubleCell = p.doublePct !== null
+          ? el("td", null, [p.doublePct.toFixed(1) + "%", el("span", { className: "sub-num", text: p.doubleHits + "/" + p.doubleAttempts })])
+          : el("td", { text: "—" });
+
+        var vegasText = p.name === "Vegas Line" ? "—" : formatWLT(p.vsVegas);
+        var last3Cell = p.last3Pct !== null ? (p.last3Pct.toFixed(1) + "%") : "—";
+
+        return el("tr", null, [
+          nameCell,
+          el("td", null, [el("strong", { text: p.pct.toFixed(2) + "%" }), el("span", { className: "sub-num", text: p.weeksPlayed + " wks" })]),
+          el("td", { text: String(p.wins) }),
+          el("td", { text: String(p.podiums) }),
+          bestCell,
+          worstCell,
+          doubleCell,
+          el("td", { text: vegasText }),
+          el("td", { text: last3Cell })
+        ]);
+      });
+
+      return el("div", { className: "section" }, [
+        el("div", { className: "section-head" }, [
+          el("h2", { text: "Player Breakdown" }),
+          el("span", { className: "muted-note", text: "Click any column header to sort" })
+        ]),
+        el("div", { className: "table-scroll" }, [
+          el("table", null, [
+            el("thead", null, [theadRow]),
+            el("tbody", null, tbodyRows)
+          ])
+        ])
+      ]);
+    }
+
+    // ---------------------------------------------------------------
+    // 4. Week-by-Week Matrix (Weeks as rows, Players as columns)
+    // ---------------------------------------------------------------
+    function renderWeeklyMatrixSection() {
+      var players = visiblePlayers();
+      var weeks = (STATS.weeks || []).slice().reverse(); // newest week first
+
+      var headCells = [el("th", { text: "Week" })].concat(players.map(function(p) {
+        return el("th", { text: p.name });
+      }));
+
+      var rows = weeks.map(function(w) {
+        var wkCell = el("td", null, [
+          el("strong", { text: w.name }),
+          !w.isFinalized ? el("span", { className: "badge badge-live", text: "Live" }) : null
+        ]);
+
+        var cells = players.map(function(p) {
+          var s = w.scores[p.name];
+          if (!s) return el("td", { text: "—", style: "color:#9ca3af" });
+          var cls = s.isWinner ? "cell-winner" : "";
+          var top = s.pct !== null ? (s.pct.toFixed(1) + "%") : s.score.toFixed(2);
+          var sub = s.score.toFixed(2) + " / " + s.possible.toFixed(0);
+          return el("td", { className: cls }, [
+            top,
+            el("span", { className: "sub-num", text: sub })
+          ]);
+        });
+
+        return el("tr", null, [wkCell].concat(cells));
+      });
+
+      return el("div", { className: "section" }, [
+        el("div", { className: "section-head" }, [
+          el("h2", { text: "Week-by-Week Results" }),
+          el("span", { className: "muted-note", text: "Gold highlight = weekly winner(s)" })
+        ]),
+        el("div", { className: "table-scroll" }, [
+          el("table", null, [
+            el("thead", null, [el("tr", null, headCells)]),
+            el("tbody", null, rows)
+          ])
+        ])
+      ]);
+    }
+
+    // ---------------------------------------------------------------
+    // 5. Player Deep-Dive (H2H & NFL Team Pick Accuracy)
+    // ---------------------------------------------------------------
+    function renderDeepDiveSection() {
+      var allPlayers = STATS.players || [];
+      if (allPlayers.length === 0) return null;
+
+      var selected = allPlayers.find(function(p) { return p.name === state.selectedPlayer; }) || allPlayers[0];
+      state.selectedPlayer = selected.name;
+
+      var select = el("select", {
+        "aria-label": "Select player for detailed stats",
+        onChange: function(e) {
+          state.selectedPlayer = e.target.value;
+          render();
+        }
+      }, allPlayers.map(function(p) {
+        var opt = el("option", { value: p.name, text: p.name });
+        if (p.name === selected.name) opt.selected = true;
+        return opt;
+      }));
+
+      // Head-to-Head card
+      var opponents = allPlayers.filter(function(p) { return p.name !== selected.name && selected.h2h[p.name]; });
+      var h2hRows = opponents.map(function(opp) {
+        var rec = selected.h2h[opp.name];
+        var tot = rec.w + rec.l + rec.t;
+        var winRate = tot > 0 ? (((rec.w + 0.5 * rec.t) / tot) * 100).toFixed(0) + "%" : "—";
+        var cls = rec.w > rec.l ? "tag-good" : (rec.l > rec.w ? "tag-bad" : "");
+        return el("li", null, [
+          el("span", { text: "vs " + opp.name }),
+          el("span", { className: cls, text: formatWLT(rec) + " (" + winRate + ")" })
+        ]);
+      });
+
+      var h2hCard = el("div", { className: "subcard" }, [
+        el("h3", { text: "Head-to-Head Weekly Record (Completed Weeks)" }),
+        h2hRows.length > 0
+          ? el("ul", { className: "mini-list" }, h2hRows)
+          : el("p", { className: "muted-note", text: "No completed head-to-head weeks yet." })
+      ]);
+
+      // Team Pick Accuracy card (teams picked at least 2 times)
+      var qualifiedTeams = (selected.teams || []).filter(function(t) { return t.total >= 2; });
+      var bestTeams = qualifiedTeams.slice().sort(function(a, b) {
+        return b.pct - a.pct || b.total - a.total || a.team.localeCompare(b.team);
+      }).slice(0, 6);
+      var worstTeams = qualifiedTeams.slice().sort(function(a, b) {
+        return a.pct - b.pct || b.total - a.total || a.team.localeCompare(b.team);
+      }).slice(0, 6);
+
+      function renderTeamList(items, isGood) {
+        if (items.length === 0) return el("p", { className: "muted-note", text: "Needs 2+ picks on a team." });
+        return el("ul", { className: "mini-list" }, items.map(function(t) {
+          var recStr = t.t > 0 ? (t.w + "-" + t.l + "-" + t.t) : (t.w + "-" + t.l);
+          return el("li", null, [
+            el("span", { text: t.team }),
+            el("span", { className: isGood ? "tag-good" : "tag-bad", text: recStr + " (" + t.pct.toFixed(0) + "%)" })
+          ]);
+        }));
+      }
+
+      var teamCard = el("div", { className: "subcard" }, [
+        el("h3", { text: "NFL Team Pick Accuracy (Min. 2 Picks)" }),
+        el("div", { className: "team-split" }, [
+          el("div", null, [
+            el("div", { className: "kpi-label", text: "Best Teams" }),
+            renderTeamList(bestTeams, true)
+          ]),
+          el("div", null, [
+            el("div", { className: "kpi-label", text: "Toughest Teams" }),
+            renderTeamList(worstTeams, false)
+          ])
+        ])
+      ]);
+
+      return el("div", { className: "section" }, [
+        el("div", { className: "section-head" }, [
+          el("h2", { text: "Player Deep-Dive" }),
+          el("div", { className: "deep-controls" }, [
+            el("span", { className: "muted-note", text: "Inspect:" }),
+            select
+          ])
+        ]),
+        el("div", { className: "deep-grid" }, [h2hCard, teamCard])
+      ]);
+    }
+
+    // ---------------------------------------------------------------
+    // Master Render
+    // ---------------------------------------------------------------
+    function render() {
+      var root = document.getElementById("app");
+      root.textContent = "";
+
+      if (!STATS || !STATS.players || STATS.players.length === 0) {
+        root.appendChild(el("div", { className: "empty", text: "No season stats available yet." }));
+        return;
+      }
+
+      var toggle = el("input", {
+        type: "checkbox",
+        onChange: function(e) {
+          state.includeIneligible = e.target.checked;
+          render();
+        }
+      });
+      toggle.checked = state.includeIneligible;
+
+      var metaBar = el("div", { className: "meta-bar" }, [
+        el("span", {
+          text: STATS.totalWeeks + " weeks tracked · Eligibility: " + STATS.minWeeksRequired + "+ weeks" +
+                (STATS.generatedAt ? " · Updated " + STATS.generatedAt : "")
+        }),
+        el("label", null, [toggle, "Include ineligible / Vegas Line"])
+      ]);
+
+      root.appendChild(metaBar);
+      root.appendChild(renderKpis());
+      root.appendChild(renderTrendSection());
+      root.appendChild(renderBreakdownSection());
+      root.appendChild(renderWeeklyMatrixSection());
+      var deep = renderDeepDiveSection();
+      if (deep) root.appendChild(deep);
+    }
+
+    render();
+  </script>
+</body>
+</html>

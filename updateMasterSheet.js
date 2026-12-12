@@ -46,7 +46,8 @@ function updateMasterSheet() {
     normalizeWeeklyStandingsNumberFormats_(thisWeekSheet);
     CacheService.getScriptCache().removeAll([
       LAST_WEEK_STANDINGS_URL_CACHE_KEY,
-      LAST_WEEK_STANDINGS_TABLE_CACHE_KEY
+      LAST_WEEK_STANDINGS_TABLE_CACHE_KEY,
+      SEASON_STATS_CACHE_KEY
     ]);
 
     if (lastWeekSheet.getRange(standingsFirstRow, 1).getFormula() !== "") {

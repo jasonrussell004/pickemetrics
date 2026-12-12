@@ -1,71 +1,192 @@
+// 1. CONFIGURATION: THE ALIAS MAP (shared with stats.js)
+// Format: "Variation Name": "Official Master Name"
+var PLAYER_NAME_MAP = {
+  "Uncle Paul": "Paul",
+  "Gui Alves": "Gui",
+  "Daniel H": "Daniel",
+  "Gram": "Barb"
+};
+
+function isRealPlayerName_(rawName) {
+  return (
+    typeof rawName === "string" &&
+    rawName.trim() !== "" &&
+    rawName.trim().charAt(0) !== "#"
+  );
+}
+
+function normalizePlayerName_(rawName) {
+  var cleanName = String(rawName || "").trim();
+  return PLAYER_NAME_MAP[cleanName] || cleanName;
+}
+
+// Simple Levenshtein edit distance to suggest likely typos in unknown-player alerts.
+function editDistance_(a, b) {
+  var s = String(a || "").toLowerCase();
+  var t = String(b || "").toLowerCase();
+  var dp = [];
+  for (var j = 0; j <= t.length; j++) dp[j] = j;
+  for (var i = 1; i <= s.length; i++) {
+    var prev = dp[0];
+    dp[0] = i;
+    for (var k = 1; k <= t.length; k++) {
+      var temp = dp[k];
+      var cost = s.charAt(i - 1) === t.charAt(k - 1) ? 0 : 1;
+      dp[k] = Math.min(dp[k] + 1, dp[k - 1] + 1, prev + cost);
+      prev = temp;
+    }
+  }
+  return dp[t.length];
+}
+
+function findClosestKnownPlayers_(candidate, knownNames) {
+  var cLow = String(candidate || "").toLowerCase();
+  var matches = [];
+
+  knownNames.forEach(function(known) {
+    var kLow = known.toLowerCase();
+    var dist = editDistance_(cLow, kLow);
+    var prefixOrSub = cLow.indexOf(kLow) !== -1 || kLow.indexOf(cLow) !== -1;
+    if (prefixOrSub || dist <= Math.max(2, Math.floor(Math.min(cLow.length, kLow.length) / 2))) {
+      matches.push({ name: known, dist: prefixOrSub ? 0 : dist });
+    }
+  });
+
+  matches.sort(function(a, b) { return a.dist - b.dist || a.name.localeCompare(b.name); });
+  return matches.slice(0, 3).map(function(m) { return m.name; });
+}
+
+// Emails UNKNOWN_PLAYER_ALERT_EMAIL (default jason.xbox42@gmail.com) once per
+// unrecognized player name that appears in the latest weekly tab.
+function alertOnUnknownPlayers_(unknownEntries, knownNamesSet, standingsUrl) {
+  if (!unknownEntries || unknownEntries.length === 0) return;
+
+  try {
+    var config = getConfig_();
+    var recipient = config.UNKNOWN_PLAYER_ALERT_EMAIL;
+    if (!recipient) return;
+
+    var alertedList = config.ALERTED_UNKNOWN_PLAYERS
+      ? config.ALERTED_UNKNOWN_PLAYERS.split(",").map(function(s) { return s.trim(); }).filter(Boolean)
+      : [];
+    var alertedLookup = {};
+    alertedList.forEach(function(n) { alertedLookup[n.toLowerCase()] = true; });
+
+    var fresh = unknownEntries.filter(function(entry) {
+      return !alertedLookup[entry.masterName.toLowerCase()];
+    });
+    if (fresh.length === 0) return;
+
+    var knownNames = Object.keys(knownNamesSet).sort();
+    var lines = fresh.map(function(entry) {
+      var suggestions = findClosestKnownPlayers_(entry.masterName, knownNames);
+      var hint = suggestions.length > 0 ? " (possible match: " + suggestions.join(", ") + ")" : "";
+      var rawNote = entry.rawName !== entry.masterName ? ' [raw: "' + entry.rawName + '"]' : "";
+      return '- "' + entry.masterName + '"' + rawNote + " in " + entry.weekName + hint;
+    });
+
+    var subject = fresh.length === 1
+      ? 'Pickemetrics: Unrecognized player "' + fresh[0].masterName + '"'
+      : "Pickemetrics: " + fresh.length + " unrecognized players detected";
+
+    var body =
+      "The following player name(s) appeared in the active week and do not match any player from previous weeks or PLAYER_NAME_MAP:\n\n" +
+      lines.join("\n") + "\n\n" +
+      "If this is an alias or typo for an existing player, add a mapping to PLAYER_NAME_MAP in seasonStandings.js so their season stats stay combined.\n" +
+      "If they are a genuinely new player, no action is needed — you will not be emailed about these name(s) again.\n\n" +
+      "Season Standings: " + standingsUrl;
+
+    MailApp.sendEmail(recipient, subject, body);
+    Logger.log("Sent unknown-player alert to " + recipient + " for: " + fresh.map(function(e) { return e.masterName; }).join(", "));
+
+    fresh.forEach(function(entry) {
+      alertedList.push(entry.masterName);
+      alertedLookup[entry.masterName.toLowerCase()] = true;
+    });
+    setConfigValues_({ ALERTED_UNKNOWN_PLAYERS: alertedList.join(", ") });
+  } catch (e) {
+    Logger.log("Could not send unknown-player alert: " + e);
+  }
+}
+
 function seasonStandings() {
   var standingsSpreadsheet = SpreadsheetApp.openById(STANDINGS_SHEET_ID);
-
-  // 1. CONFIGURATION: THE ALIAS MAP
-  // Format: "Variation Name": "Official Master Name"
-  var nameMap = {
-    "Uncle Paul" : "Paul",
-    "Gui Alves" : "Gui",
-    "Daniel H" : "Daniel",
-    "Gram" : "Barb",
-  };
 
   // 2. SETUP STORAGE
   // { "Paul": { earned: 0, attempted: 0, weeksPlayed: 0 } }
   var playerData = {};
-  var standingsSheets = standingsSpreadsheet.getSheets();
+  var weeklySheets = standingsSpreadsheet.getSheets().filter(function(sheet) {
+    return !["Season Standings", "ESPN API"].includes(sheet.getName());
+  });
   var totalWeeks = 0;
 
+  // Track players seen in earlier weeks so brand-new/misspelled names in the
+  // latest week can trigger a one-time alert without manual list maintenance.
+  var historicalKnownPlayers = { "Vegas Line": true };
+  Object.keys(PLAYER_NAME_MAP).forEach(function(alias) {
+    historicalKnownPlayers[PLAYER_NAME_MAP[alias]] = true;
+  });
+  var sawPriorWeekWithData = false;
+  var unknownPlayersInLatestWeek = [];
+  var seenUnknownInLatest = {};
+
   // 3. LOOP THROUGH ALL WEEKLY SHEETS
-  standingsSheets.forEach(function(sheet) {
+  weeklySheets.forEach(function(sheet, sheetIndex) {
     var sheetName = sheet.getName();
+    var isLatestWeek = sheetIndex === weeklySheets.length - 1;
 
-    // Only look at sheets that have weekly standings
-    if (!["Season Standings", "ESPN API"].includes(sheetName)) {
+    var lastRow = sheet.getLastRow();
+    if (lastRow > 1) {
 
-      var lastRow = sheet.getLastRow();
-      if (lastRow > 1) {
+      // Data format: Col B = Name, Col C = Score, Col D = that player's max/optimal
+      // score for the week (can differ per player if their double game hasn't
+      // happened yet), starting row 4
+      var data = sheet.getRange("B4:D" + lastRow).getValues();
+      var weekHasData = false;
 
-        // Data format: Col B = Name, Col C = Score, Col D = that player's max/optimal
-        // score for the week (can differ per player if their double game hasn't
-        // happened yet), starting row 4
-        var data = sheet.getRange("B4:D" + lastRow).getValues();
-        var weekHasData = false;
+      data.forEach(function(row) {
+        var rawName = row[0];
+        var score = parseFloat(row[1]) || 0;
+        var playerMax = parseFloat(row[2]) || 0;
 
-        data.forEach(function(row) {
-          var rawName = row[0];
-          var score = parseFloat(row[1]) || 0;
-          var playerMax = parseFloat(row[2]) || 0;
+        // A cell can be non-empty but still not a real player: a formula that
+        // hasn't resolved yet returns an error string like "#N/A" or "#REF!",
+        // and getValues() reports that string as the cell's value. Treat those
+        // as blank rather than as a player named "#N/A".
+        if (isRealPlayerName_(rawName)) {
+          weekHasData = true;
 
-          // A cell can be non-empty but still not a real player: a formula that
-          // hasn't resolved yet returns an error string like "#N/A" or "#REF!",
-          // and getValues() reports that string as the cell's value. Treat those
-          // as blank rather than as a player named "#N/A".
-          var isRealName =
-            typeof rawName === "string" &&
-            rawName.trim() !== "" &&
-            rawName.trim().charAt(0) !== "#";
+          // NORMALIZATION: Check the map. If not found, use the raw name.
+          var masterName = normalizePlayerName_(rawName);
 
-          if (isRealName) {
-            weekHasData = true;
-
-            // NORMALIZATION: Check the map. If not found, use the raw name.
-            var cleanName = rawName.trim();
-            var masterName = nameMap[cleanName] || cleanName;
-
-            if (!playerData[masterName]) {
-              playerData[masterName] = { earned: 0, attempted: 0, weeksPlayed: 0 };
-            }
-
-            playerData[masterName].earned += score;
-            playerData[masterName].attempted += playerMax;
-            playerData[masterName].weeksPlayed += 1;
+          if (!isLatestWeek) {
+            historicalKnownPlayers[masterName] = true;
+          } else if (sawPriorWeekWithData &&
+                     !historicalKnownPlayers[masterName] &&
+                     !seenUnknownInLatest[masterName.toLowerCase()]) {
+            seenUnknownInLatest[masterName.toLowerCase()] = true;
+            unknownPlayersInLatestWeek.push({
+              rawName: rawName,
+              masterName: masterName,
+              weekName: sheetName
+            });
           }
-        });
 
-        // Only count this as an official "week" if someone actually played
-        if (weekHasData) {
-          totalWeeks += 1;
+          if (!playerData[masterName]) {
+            playerData[masterName] = { earned: 0, attempted: 0, weeksPlayed: 0 };
+          }
+
+          playerData[masterName].earned += score;
+          playerData[masterName].attempted += playerMax;
+          playerData[masterName].weeksPlayed += 1;
+        }
+      });
+
+      // Only count this as an official "week" if someone actually played
+      if (weekHasData) {
+        totalWeeks += 1;
+        if (!isLatestWeek) {
+          sawPriorWeekWithData = true;
         }
       }
     }
@@ -169,4 +290,17 @@ function seasonStandings() {
 
   // Weeks Played (last column) is always a whole number
   seasonStandingsSheet.getRange(3, numCols, numRows, 1).setNumberFormat("0");
+
+  try {
+    CacheService.getScriptCache().remove(SEASON_STATS_CACHE_KEY);
+  } catch (e) { /* ignore cache errors */ }
+
+  // 8. ALERT ONCE ON ANY UNRECOGNIZED PLAYER NAME IN THE ACTIVE WEEK
+  if (unknownPlayersInLatestWeek.length > 0) {
+    alertOnUnknownPlayers_(
+      unknownPlayersInLatestWeek,
+      historicalKnownPlayers,
+      standingsSpreadsheet.getUrl()
+    );
+  }
 }

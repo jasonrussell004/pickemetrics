@@ -37,10 +37,12 @@ function getConfigSchema_() {
     ["LOCK_FORM", true, "boolean", "Automatically close the form once the first game of the active week kicks off."],
     ["NOTIFY_SUBSCRIBERS", true, "boolean", "Send weekly pick reminder email after rollover (guarded by LAST_NOTIFIED_WEEK so each week sends once)."],
     ["OWNER_ALERTS", true, "boolean", "Email the script owner on rollover completion, errors, or missing odds past Wednesday noon ET."],
+    ["UNKNOWN_PLAYER_ALERT_EMAIL", "jason.xbox42@gmail.com", "string", "Email address alerted once whenever an unrecognized player name appears in the active week (leave blank to disable)."],
     ["ROLLOVER_EARLIEST_HOUR_ET", 9, "number", "Earliest hour (0-23, America/New_York) on the Tuesday after a week ends before auto-rollover may run."],
     ["LAST_FINALIZED_WEEK", "", "string", "Auto-managed. Week key (YEAR-SEASON_TYPE-WEEK) whose final scores were flushed after all games went Final."],
     ["LAST_NOTIFIED_WEEK", defaultWeekKey, "string", "Auto-managed. Week key whose subscriber reminder email was sent. Clear this cell to allow re-sending."],
     ["LAST_STUCK_ALERT_WEEK", "", "string", "Auto-managed. Next-week key for which a Wednesday missing-odds alert was already emailed."],
+    ["ALERTED_UNKNOWN_PLAYERS", "", "string", "Auto-managed. Comma-separated unrecognized player names already alerted (clear a name to re-alert)."],
     ["LAST_ROLLOVER_AT", "", "string", "Auto-managed. Timestamp (ET) of the most recent automated rollover."],
     ["LAST_STATUS", "", "string", "Auto-managed. Status message from the most recent rollover check."]
   ];
