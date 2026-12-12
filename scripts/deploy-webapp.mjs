@@ -23,7 +23,7 @@ function printUsage() {
 Options:
   --id, -i <id>           Existing live deployment ID to update in place.
                           Can also be set via the LIVE_DEPLOYMENT_ID env var.
-  --description, -d <msg> Description for the new version (default: timestamped note).
+  --description, -d <msg> Description for the new version (default: "master").
   --no-push               Skip running "clasp push" before updating the deployment.
   --dry-run, -n           Print the clasp commands without running them.
   --help, -h              Show this help message.`);
@@ -62,7 +62,7 @@ export function parseDeployArgs(argv, env = process.env) {
   }
 
   if (!description) {
-    description = `Web app update (${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC)`;
+    description = "master";
   }
 
   return { deploymentId, description, push, dryRun, help };
