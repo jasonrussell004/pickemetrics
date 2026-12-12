@@ -1,7 +1,17 @@
 // ----------------------------------------------------------------------
 // Returns a direct link to the 2nd rightmost tab of a given spreadsheet.
+// Cached briefly in ScriptCache so Google Sites embeds load quickly;
+// updateMasterSheet() invalidates this cache whenever a new week is added.
 // ----------------------------------------------------------------------
-function getLastWeeksStandingsURL() {
+const LAST_WEEK_STANDINGS_URL_CACHE_KEY = "last_week_standings_url";
+
+function getLastWeeksStandingsURL(forceRefresh) {
+  const cache = CacheService.getScriptCache();
+  if (!forceRefresh) {
+    const cached = cache.get(LAST_WEEK_STANDINGS_URL_CACHE_KEY);
+    if (cached) return cached;
+  }
+
   const ss = SpreadsheetApp.openById(STANDINGS_SHEET_ID);
   const sheets = ss.getSheets();
 
@@ -14,8 +24,10 @@ function getLastWeeksStandingsURL() {
   // sheets[sheets.length - 2] is the 2nd rightmost tab
   const targetSheet = sheets[sheets.length - 2];
   const gid = targetSheet.getSheetId();
+  const url = `https://docs.google.com/spreadsheets/d/${STANDINGS_SHEET_ID}/edit#gid=${gid}`;
 
-  return `https://docs.google.com/spreadsheets/d/${STANDINGS_SHEET_ID}/edit#gid=${gid}`;
+  cache.put(LAST_WEEK_STANDINGS_URL_CACHE_KEY, url, 300);
+  return url;
 }
 
 // -------------------------------------------------------------

@@ -48,9 +48,25 @@ var MAX_NAME_LENGTH = 40;
 var MAX_MESSAGE_LENGTH = 1000;
 var MAX_POSTS_PER_MINUTE = 6; // across all visitors combined
 
-// Serves the discussion page. The ALLOWALL frame option is what lets the
-// page be embedded in an iframe on Google Sites or any other domain.
-function doGet() {
+// Serves the discussion page by default, or returns the dynamic URL of the
+// second-to-last weekly tab in Season Standings when requested with
+// ?action=lastWeekStandingsUrl (supports JSON and optional ?callback= JSONP).
+// The ALLOWALL frame option is what lets the page be embedded in an iframe
+// on Google Sites or any other domain.
+function doGet(e) {
+  var params = (e && e.parameter) || {};
+
+  if (params.action === "lastWeekStandingsUrl") {
+    var payload = JSON.stringify({ url: getLastWeeksStandingsURL() });
+    var callback = String(params.callback || "").trim();
+    if (callback && /^[A-Za-z_$][A-Za-z0-9_$.]{0,63}$/.test(callback)) {
+      return ContentService.createTextOutput(callback + "(" + payload + ");")
+        .setMimeType(ContentService.MimeType.JAVASCRIPT);
+    }
+    return ContentService.createTextOutput(payload)
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+
   return HtmlService.createHtmlOutputFromFile("discussionPage")
     .setTitle("Pickemetrics Discussion")
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
