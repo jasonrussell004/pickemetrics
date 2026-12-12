@@ -1,24 +1,34 @@
 function updateMasterSheet() {
+  var ctx = getWeekContext_();
   var masterSpreadsheet = SpreadsheetApp.openById(MASTER_SHEET_ID);
   var standingsSpreadsheet = SpreadsheetApp.openById(STANDINGS_SHEET_ID);
 
   var standingsSheets = standingsSpreadsheet.getSheets();
   var lastWeekSheet = standingsSheets[standingsSheets.length-1];
-  var thisWeekSheetName = WEEK_NAME;
+  var thisWeekSheetName = ctx.weekName;
   if (lastWeekSheet.getName() !== thisWeekSheetName) {
-    thisWeekSheet = lastWeekSheet.copyTo(standingsSpreadsheet);
-    thisWeekSheet.setName(thisWeekSheetName);
-    
     var masterStandingsSheet = masterSpreadsheet.getSheetByName("Standings");
     var standingsColumns = 4;
     var standingsFirstRow = 3;
+
+    // Guard against freezing a still-loading or errored IMPORTRANGE into static values.
+    if (lastWeekSheet.getRange(standingsFirstRow, 1).getFormula() !== "") {
+      var freezeCheck = isStandingsSheetReadyToFreeze_();
+      if (!freezeCheck.ready) {
+        throw new Error("Refusing to freeze " + lastWeekSheet.getName() + ": " + freezeCheck.reason);
+      }
+    }
+
+    var thisWeekSheet = lastWeekSheet.copyTo(standingsSpreadsheet);
+    thisWeekSheet.setName(thisWeekSheetName);
+
     if (lastWeekSheet.getRange(standingsFirstRow, 1).getFormula() !== "") {
       // var lastWeekStandings = masterStandingsSheet.getRange(standingsFirstRow, 1, masterStandingsSheet.getLastRow()-(standingsFirstRow-1), standingsColumns).getValues();
       // lastWeekSheet.getRange(standingsFirstRow, 1, lastWeekStandings.length, standingsColumns).setValues(lastWeekStandings);
       // Freeze last week's data
       var lastWeekData = lastWeekSheet.getDataRange();
       var backgroundColors = lastWeekData.getBackgrounds();
-      var fontColorObjects = lastWeekData.getFontColorObjects()
+      var fontColorObjects = lastWeekData.getFontColorObjects();
       var fontWeights = lastWeekData.getFontWeights();
 
       lastWeekData.setValues(lastWeekData.getValues());
@@ -29,7 +39,12 @@ function updateMasterSheet() {
       lastWeekData.setFontColorObjects(fontColorObjects);
       lastWeekData.setFontWeights(fontWeights);
     }
-    masterStandingsSheet.getRange(standingsFirstRow+1, standingsColumns, masterStandingsSheet.getLastRow()-standingsFirstRow, masterStandingsSheet.getLastColumn()-(standingsColumns-1)).clearContent();
+
+    var clearRows = masterStandingsSheet.getLastRow() - standingsFirstRow;
+    var clearCols = masterStandingsSheet.getLastColumn() - (standingsColumns - 1);
+    if (clearRows > 0 && clearCols > 0) {
+      masterStandingsSheet.getRange(standingsFirstRow + 1, standingsColumns, clearRows, clearCols).clearContent();
+    }
   }
 
   var masterGameSheet = masterSpreadsheet.getSheetByName("Game Results");
@@ -39,5 +54,5 @@ function updateMasterSheet() {
   masterApiSheet.clearContents();
 
   var masterBettingSheet = masterSpreadsheet.getSheetByName("Betting Results");
-  masterBettingSheet.getRange("B1").setValue(SCORE_MULTIPLIER);
+  masterBettingSheet.getRange("B1").setValue(ctx.scoreMultiplier);
 }

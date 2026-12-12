@@ -1,4 +1,5 @@
 function pendingScoreAndMaxRank() {
+  var scoreMultiplier = getWeekContext_().scoreMultiplier;
   var masterSpreadsheet = SpreadsheetApp.openById(MASTER_SHEET_ID);
   var responsesSheet = masterSpreadsheet.getSheetByName("Responses Cleaned");
   var resultsSheet = masterSpreadsheet.getSheetByName("Game Results");
@@ -135,7 +136,8 @@ function pendingScoreAndMaxRank() {
     tiebreakerPending,
     actualResults,
     liveGameData,
-    currentScoresByName
+    currentScoresByName,
+    scoreMultiplier
   );
   var maxRanks = bestPossible.ranks;
   var maxRankTeams = bestPossible.teams;
@@ -178,7 +180,7 @@ function pendingScoreAndMaxRank() {
         score *= 2;
       }
 
-      pendingScore += score * SCORE_MULTIPLIER;
+      pendingScore += score * scoreMultiplier;
     }
 
     // Once the tiebreaker game is LIVE - started, but not yet officially
@@ -217,7 +219,7 @@ function pendingScoreAndMaxRank() {
       }
     }
 
-    perfectScore *= SCORE_MULTIPLIER;
+    perfectScore *= scoreMultiplier;
 
     perfectScores[playerNames[i]] = perfectScore;
 
@@ -242,7 +244,7 @@ function pendingScoreAndMaxRank() {
       }
     }
 
-    pendingPerfectScore *= SCORE_MULTIPLIER;
+    pendingPerfectScore *= scoreMultiplier;
 
     pendingPerfectScores[playerNames[i]] = pendingPerfectScore;
 
@@ -325,8 +327,10 @@ function calculateBestPossibleRanks_(
   tiebreakerPending,
   actualResults,
   liveGameData,
-  currentScoresByName
+  currentScoresByName,
+  scoreMultiplier
 ) {
+  var multiplier = typeof scoreMultiplier === "number" ? scoreMultiplier : getWeekContext_().scoreMultiplier;
   var numPlayers = playerPicks.length;
   var unresolvedGames = [];
   var outcomesByGame = {};
@@ -378,7 +382,7 @@ function calculateBestPossibleRanks_(
           baseScores[singlePlayerIndex] += getGameScore_(
             playerDoubleGames[singlePlayerIndex],
             gameIndex
-          ) * SCORE_MULTIPLIER;
+          ) * multiplier;
         }
       }
     } else {
@@ -426,7 +430,7 @@ function calculateBestPossibleRanks_(
       var gameScore = getGameScore_(
         playerDoubleGames[playerIndex],
         gameIndex
-      ) * SCORE_MULTIPLIER;
+      ) * multiplier;
       return [
         picks[gameIndex] === outcomes[0] ? gameScore : 0,
         picks[gameIndex] === outcomes[1] ? gameScore : 0,
@@ -704,7 +708,7 @@ function formatTeamsNeeded_(masks, unresolvedGames, outcomesByGame) {
  */
 function computeLateMatrix_(playerTimestamps, gameTimeText) {
   var TIMEZONE = "America/New_York";
-  var DAY_ABBREVIATIONS = "ThuFriSatSunMon"; // 3 chars each: Thu=0 ... Mon=4
+  var DAY_ABBREVIATIONS = "ThuFriSatSunMonTueWed"; // 3 chars each: Thu=0 ... Wed=6
 
   // Midnight (Eastern) of a date, expressed as a UTC millisecond value.
   // Both sides of every comparison below go through this same conversion,
@@ -746,9 +750,13 @@ function computeLateMatrix_(playerTimestamps, gameTimeText) {
   // Each game's offset (in days, as a decimal) from that Thursday.
   var gameOffsets = gameTimeText.map(function(text) {
     var dayAbbrev = String(text).substring(0, 3);
-    var dayOffset = DAY_ABBREVIATIONS.indexOf(dayAbbrev) / 3;
-
+    var dayPos = DAY_ABBREVIATIONS.indexOf(dayAbbrev);
     var timeMatch = String(text).match(/(\d{1,2}):(\d{2}) (AM|PM)/);
+    if (dayPos === -1 || !timeMatch) {
+      return Infinity;
+    }
+    var dayOffset = dayPos / 3;
+
     var hour = (Number(timeMatch[1]) % 12) + (timeMatch[3] === "PM" ? 12 : 0);
     var minute = Number(timeMatch[2]);
     var timeFraction = (hour * 60 + minute) / (24 * 60);
