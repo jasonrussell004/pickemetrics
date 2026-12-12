@@ -24,7 +24,7 @@ function getLastWeeksStandingsURL() {
 function sendWeeklyPickReminder() {
   const ss = SpreadsheetApp.openById(MAILING_SHEET_ID);
   const subSheet = ss.getSheetByName("Subscribers");
-  if (!subSheet) return;
+  if (!subSheet) return 0;
 
   const data = subSheet.getDataRange().getValues();
 
@@ -44,6 +44,7 @@ function sendWeeklyPickReminder() {
   // (Pass your picks/results sheet ID here)
   const sheetTabUrl = getLastWeeksStandingsURL();
 
+  let sentCount = 0;
   subscribers.forEach(email => {
     const unsubUrl = `${MAILING_WEB_APP_URL}?action=unsub&email=${encodeURIComponent(email)}`;
     const subject = "Mathlete's NFL Pickemetrics: Weekly Reminder";
@@ -66,5 +67,9 @@ function sendWeeklyPickReminder() {
     `;
 
     GmailApp.sendEmail(email, subject, "", { htmlBody: htmlBody });
+    sentCount++;
   });
+
+  Logger.log("Sent weekly pick reminder to " + sentCount + " subscriber(s).");
+  return sentCount;
 }

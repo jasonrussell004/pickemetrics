@@ -152,7 +152,9 @@ function seasonStandings() {
     seasonStandingsSheet = standingsSpreadsheet.insertSheet("Season Standings");
   }
 
-  seasonStandingsSheet.getRange(3, 1, seasonStandingsSheet.getLastRow()-2, seasonStandingsSheet.getLastColumn()).clearContent();
+  if (seasonStandingsSheet.getLastRow() > 2 && seasonStandingsSheet.getLastColumn() > 0) {
+    seasonStandingsSheet.getRange(3, 1, seasonStandingsSheet.getLastRow() - 2, seasonStandingsSheet.getLastColumn()).clearContent();
+  }
   var outputRange = seasonStandingsSheet.getRange(3, 1, finalOutput.length, finalOutput[0].length);
   outputRange.setValues(finalOutput);
 

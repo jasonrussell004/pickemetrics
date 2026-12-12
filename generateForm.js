@@ -39,31 +39,99 @@ var TEAM_LOGO_MAP = {
   "Commanders": "wsh"
 };
 
-// In-memory cache so a bye week or two teams sharing a script run never
-// means fetching the same team's roster twice in one execution.
+// Per-run in-memory caches populated in parallel by prefetchMatchupAssets_()
+// so buildMatchupImageBlobs() and buildFormItems() never fetch the same
+// team's depth chart, roster, record, logo, or QB headshot twice.
+var TEAM_ROSTER_CACHE_ = {};
+var TEAM_RECORD_CACHE_ = {};
+var QB_NAME_CACHE_ = {};
+var TEAM_LOGO_BLOB_CACHE_ = {};
+var QB_HEADSHOT_BLOB_CACHE_ = {};
+var STALE_QB_WARNINGS_ = [];
+
+// Executes UrlFetchApp.fetchAll() in polite chunks (default 32 requests)
+// so we get parallel speed without tripping ESPN rate limits. If a chunk
+// hits a transport error (which muteHttpExceptions does not silence), it
+// falls back to per-request try/catch fetches so one bad URL never breaks
+// form generation. Returns an array aligned with `requests` (null on error).
+function fetchAllChunked_(requests, chunkSize) {
+  var size = chunkSize || 32;
+  var results = [];
+
+  for (var start = 0; start < requests.length; start += size) {
+    var chunk = requests.slice(start, start + size);
+    try {
+      var responses = UrlFetchApp.fetchAll(chunk);
+      for (var i = 0; i < responses.length; i++) {
+        results.push(responses[i]);
+      }
+    } catch (chunkErr) {
+      Logger.log("fetchAll chunk failed (" + chunk.length + " requests), falling back to sequential fetch: " + chunkErr);
+      for (var j = 0; j < chunk.length; j++) {
+        try {
+          var req = chunk[j];
+          var opts = { muteHttpExceptions: true };
+          if (req.headers) opts.headers = req.headers;
+          if (req.method) opts.method = req.method;
+          results.push(UrlFetchApp.fetch(req.url, opts));
+        } catch (singleErr) {
+          Logger.log("Fallback fetch failed for " + chunk[j].url + ": " + singleErr);
+          results.push(null);
+        }
+      }
+    }
+  }
+
+  return results;
+}
+
+// Parses ESPN's team endpoint JSON into "W-L-T" (e.g. "6-2-0"), padding
+// ties with 0 when ESPN omits them.
+function parseTeamRecordJson_(json) {
+  var items = (json && json.team && json.team.record && json.team.record.items) || [];
+  var total = items.find(function(r) { return r.type === "total"; }) || items[0];
+  if (total && total.summary) {
+    var parts = total.summary.split("-"); // "6-2" or "6-2-1"
+    while (parts.length < 3) parts.push("0");
+    return parts.slice(0, 3).join("-");
+  }
+  return null;
+}
+
+// Parses ESPN's depth chart JSON for the team's starting QB displayName.
+function parseStartingQbJson_(json) {
+  var subteamRosters = json && json.depthchart;
+  if (!Array.isArray(subteamRosters)) return null;
+  var startingQb = subteamRosters.find(team => team.positions?.qb?.athletes?.length > 0)?.positions?.qb?.athletes[0]?.displayName;
+  return startingQb || null;
+}
+
 // Fetches a team's roster JSON from ESPN's public site API. Returns null —
 // rather than throwing — on any failure, so a QB headshot lookup can never
 // break form generation.
 function getTeamRoster_(abbr) {
+  if (abbr in TEAM_ROSTER_CACHE_) return TEAM_ROSTER_CACHE_[abbr];
+
   var url = "https://site.web.api.espn.com/apis/site/v2/sports/football/nfl/teams/" + abbr + "/roster";
+  var roster = null;
   try {
-    var response = UrlFetchApp.fetch(url);
+    var response = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
     if (response.getResponseCode() === 200) {
-      return JSON.parse(response.getContentText());
+      roster = JSON.parse(response.getContentText());
+    } else {
+      Logger.log("Roster fetch failed for " + abbr + " (HTTP " + response.getResponseCode() + ")");
     }
-    Logger.log("Roster fetch failed for " + abbr + " (HTTP " + response.getResponseCode() + ")");
   } catch (e) {
     Logger.log("Error fetching roster for " + abbr + ": " + e);
   }
-  return null;
+  TEAM_ROSTER_CACHE_[abbr] = roster;
+  return roster;
 }
 
 // Looks up a team's current overall record from ESPN's team endpoint and
 // returns it as "W-L-T" (e.g. "6-2-0"). ESPN omits the tie count when it's
 // zero, so this pads it. Cached per run; returns null (never throws) on any
 // failure so a bad lookup just leaves the record off the title.
-var TEAM_RECORD_CACHE_ = {};
-
 function getTeamRecord_(teamName) {
   if (teamName in TEAM_RECORD_CACHE_) return TEAM_RECORD_CACHE_[teamName];
 
@@ -77,13 +145,7 @@ function getTeamRecord_(teamName) {
         { muteHttpExceptions: true }
       );
       if (response.getResponseCode() === 200) {
-        var items = JSON.parse(response.getContentText()).team.record.items || [];
-        var total = items.find(function(r) { return r.type === "total"; }) || items[0];
-        if (total && total.summary) {
-          var parts = total.summary.split("-");   // "6-2" or "6-2-1"
-          while (parts.length < 3) parts.push("0");
-          record = parts.slice(0, 3).join("-");
-        }
+        record = parseTeamRecordJson_(JSON.parse(response.getContentText()));
       } else {
         Logger.log("Record fetch failed for " + teamName + " (HTTP " + response.getResponseCode() + ")");
       }
@@ -166,22 +228,37 @@ function normalizeName_(name) {
 // downstream.
 function getLiveStartingQbName_(abbr) {
   try {
-    var response = UrlFetchApp.fetch("https://site.web.api.espn.com/apis/site/v2/sports/football/nfl/teams/" + abbr + "/depthcharts");
-    var json = JSON.parse(response.getContentText());
-    var subteam_rosters = json.depthchart;
-    var starting_qb = subteam_rosters.find(team => team.positions?.qb?.athletes?.length > 0)?.positions?.qb?.athletes[0]?.displayName;
-    return starting_qb || null;
+    var response = UrlFetchApp.fetch(
+      "https://site.web.api.espn.com/apis/site/v2/sports/football/nfl/teams/" + abbr + "/depthcharts",
+      { muteHttpExceptions: true }
+    );
+    if (response.getResponseCode() !== 200) {
+      Logger.log("Live depth chart lookup failed for " + abbr + " (HTTP " + response.getResponseCode() + ")");
+      return null;
+    }
+    return parseStartingQbJson_(JSON.parse(response.getContentText()));
   } catch (e) {
     Logger.log("Live depth chart lookup failed for " + abbr + ": " + e);
     return null;
   }
 }
 
+// Reconciles a live depth chart QB name against STARTING_QB_MAP, logging
+// and recording any mismatch while letting the live name win.
+function resolveStartingQbName_(teamName, liveName) {
+  var mappedName = STARTING_QB_MAP[teamName];
+
+  if (liveName && mappedName && normalizeName_(liveName) !== normalizeName_(mappedName)) {
+    var warning = teamName + ": map says '" + mappedName + "', live depth chart says '" + liveName + "'";
+    Logger.log("STARTING_QB_MAP is stale for the " + warning + ".");
+    STALE_QB_WARNINGS_.push(warning);
+  }
+  return liveName || mappedName || null;
+}
+
 // Resolves a team's starting QB name once per run: live ESPN depth chart
 // first, STARTING_QB_MAP only as a fallback. Cached so the title and the
 // headshot lookup share one fetch and always agree.
-var QB_NAME_CACHE_ = {};
-
 function getStartingQbName_(teamName) {
   if (teamName in QB_NAME_CACHE_) return QB_NAME_CACHE_[teamName];
 
@@ -190,13 +267,7 @@ function getStartingQbName_(teamName) {
 
   if (abbr) {
     var liveName = getLiveStartingQbName_(abbr);
-    var mappedName = STARTING_QB_MAP[teamName];
-
-    if (liveName && mappedName && normalizeName_(liveName) !== normalizeName_(mappedName)) {
-      Logger.log("STARTING_QB_MAP is stale for the " + teamName + ": map says '" +
-                 mappedName + "', live depth chart says '" + liveName + "'.");
-    }
-    name = liveName || mappedName || null;
+    name = resolveStartingQbName_(teamName, liveName);
   }
 
   QB_NAME_CACHE_[teamName] = name;
@@ -253,37 +324,47 @@ function getQbHeadshotUrl_(teamName) {
 // throwing) if anything above fails, so a bad/missing headshot never
 // breaks form generation — matches the behavior of getTeamLogoBlob.
 function getQbHeadshotBlob(teamName) {
-  var url = getQbHeadshotUrl_(teamName);
-  if (!url) return null;
+  if (teamName in QB_HEADSHOT_BLOB_CACHE_) return QB_HEADSHOT_BLOB_CACHE_[teamName];
 
-  try {
-    var response = UrlFetchApp.fetch(url);
-    if (response.getResponseCode() === 200) {
-      return response.getBlob().setName(teamName + "_qb.png");
+  var url = getQbHeadshotUrl_(teamName);
+  var blob = null;
+  if (url) {
+    try {
+      var response = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+      if (response.getResponseCode() === 200) {
+        blob = response.getBlob().setName(teamName + "_qb.png");
+      } else {
+        Logger.log("QB headshot fetch failed for " + teamName + " (HTTP " + response.getResponseCode() + ")");
+      }
+    } catch (e) {
+      Logger.log("Error fetching QB headshot for " + teamName + ": " + e);
     }
-    Logger.log("QB headshot fetch failed for " + teamName + " (HTTP " + response.getResponseCode() + ")");
-  } catch (e) {
-    Logger.log("Error fetching QB headshot for " + teamName + ": " + e);
   }
-  return null;
+
+  QB_HEADSHOT_BLOB_CACHE_[teamName] = blob;
+  return blob;
 }
 
 // Fetches a team's logo as a Blob from ESPN's CDN. Returns null (rather than
 // throwing) if the team isn't in the map or the fetch fails, so a bad/missing
 // logo never breaks form generation.
 function getTeamLogoBlob(teamName) {
+  if (teamName in TEAM_LOGO_BLOB_CACHE_) return TEAM_LOGO_BLOB_CACHE_[teamName];
+
   var abbr = TEAM_LOGO_MAP[teamName];
   if (!abbr) {
     Logger.log("No logo mapping found for team: " + teamName);
+    TEAM_LOGO_BLOB_CACHE_[teamName] = null;
     return null;
   }
 
   var url = "https://a.espncdn.com/i/teamlogos/nfl/500/" + abbr + ".png";
+  var blob = null;
 
   try {
-    var response = UrlFetchApp.fetch(url);
+    var response = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
     if (response.getResponseCode() === 200) {
-      return response.getBlob().setName(teamName + "_logo.png");
+      blob = response.getBlob().setName(teamName + "_logo.png");
     } else {
       Logger.log("Logo fetch failed for " + teamName + " (HTTP " + response.getResponseCode() + ")");
     }
@@ -291,7 +372,158 @@ function getTeamLogoBlob(teamName) {
     Logger.log("Error fetching logo for " + teamName + ": " + e);
   }
 
-  return null;
+  TEAM_LOGO_BLOB_CACHE_[teamName] = blob;
+  return blob;
+}
+
+// Prefetches depth charts, rosters, team records, logos, and QB headshots
+// for every team in `schedule` using two parallel UrlFetchApp.fetchAll()
+// waves instead of ~150 sequential HTTP round trips.
+function prefetchMatchupAssets_(schedule) {
+  STALE_QB_WARNINGS_ = [];
+
+  var awayTeams = schedule[3];
+  var homeTeams = schedule[4];
+  var seen = {};
+  var uniqueTeams = [];
+
+  for (var i = 1; i < awayTeams.length; i++) {
+    [awayTeams[i], homeTeams[i]].forEach(function(teamName) {
+      if (teamName && teamName !== "-" && !seen[teamName] && TEAM_LOGO_MAP[teamName]) {
+        seen[teamName] = true;
+        uniqueTeams.push(teamName);
+      }
+    });
+  }
+
+  if (uniqueTeams.length === 0) return;
+
+  // Wave 1: depth charts, rosters, team records, and logos in parallel.
+  var wave1Requests = [];
+  var wave1Meta = [];
+
+  uniqueTeams.forEach(function(teamName) {
+    var abbr = TEAM_LOGO_MAP[teamName];
+
+    if (!(teamName in QB_NAME_CACHE_)) {
+      wave1Requests.push({
+        url: "https://site.web.api.espn.com/apis/site/v2/sports/football/nfl/teams/" + abbr + "/depthcharts",
+        muteHttpExceptions: true
+      });
+      wave1Meta.push({ kind: "depthchart", teamName: teamName, abbr: abbr });
+    }
+
+    if (!(abbr in TEAM_ROSTER_CACHE_)) {
+      wave1Requests.push({
+        url: "https://site.web.api.espn.com/apis/site/v2/sports/football/nfl/teams/" + abbr + "/roster",
+        muteHttpExceptions: true
+      });
+      wave1Meta.push({ kind: "roster", teamName: teamName, abbr: abbr });
+    }
+
+    if (!(teamName in TEAM_RECORD_CACHE_)) {
+      wave1Requests.push({
+        url: "https://site.web.api.espn.com/apis/site/v2/sports/football/nfl/teams/" + abbr,
+        muteHttpExceptions: true
+      });
+      wave1Meta.push({ kind: "record", teamName: teamName, abbr: abbr });
+    }
+
+    if (!(teamName in TEAM_LOGO_BLOB_CACHE_)) {
+      wave1Requests.push({
+        url: "https://a.espncdn.com/i/teamlogos/nfl/500/" + abbr + ".png",
+        muteHttpExceptions: true
+      });
+      wave1Meta.push({ kind: "logo", teamName: teamName, abbr: abbr });
+    }
+  });
+
+  if (wave1Requests.length > 0) {
+    var wave1Responses = fetchAllChunked_(wave1Requests, 32);
+
+    wave1Responses.forEach(function(response, idx) {
+      var meta = wave1Meta[idx];
+      var code = response ? response.getResponseCode() : 0;
+
+      if (meta.kind === "depthchart") {
+        var liveName = null;
+        if (response && code === 200) {
+          try {
+            liveName = parseStartingQbJson_(JSON.parse(response.getContentText()));
+          } catch (e) {
+            Logger.log("Error parsing depth chart for " + meta.abbr + ": " + e);
+          }
+        } else {
+          Logger.log("Live depth chart lookup failed for " + meta.abbr + " (HTTP " + code + ")");
+        }
+        QB_NAME_CACHE_[meta.teamName] = resolveStartingQbName_(meta.teamName, liveName);
+      } else if (meta.kind === "roster") {
+        var roster = null;
+        if (response && code === 200) {
+          try {
+            roster = JSON.parse(response.getContentText());
+          } catch (e) {
+            Logger.log("Error parsing roster for " + meta.abbr + ": " + e);
+          }
+        } else {
+          Logger.log("Roster fetch failed for " + meta.abbr + " (HTTP " + code + ")");
+        }
+        TEAM_ROSTER_CACHE_[meta.abbr] = roster;
+      } else if (meta.kind === "record") {
+        var record = null;
+        if (response && code === 200) {
+          try {
+            record = parseTeamRecordJson_(JSON.parse(response.getContentText()));
+          } catch (e) {
+            Logger.log("Error parsing record for " + meta.teamName + ": " + e);
+          }
+        } else {
+          Logger.log("Record fetch failed for " + meta.teamName + " (HTTP " + code + ")");
+        }
+        TEAM_RECORD_CACHE_[meta.teamName] = record;
+      } else if (meta.kind === "logo") {
+        var logoBlob = null;
+        if (response && code === 200) {
+          logoBlob = response.getBlob().setName(meta.teamName + "_logo.png");
+        } else {
+          Logger.log("Logo fetch failed for " + meta.teamName + " (HTTP " + code + ")");
+        }
+        TEAM_LOGO_BLOB_CACHE_[meta.teamName] = logoBlob;
+      }
+    });
+  }
+
+  // Wave 2: resolve QB headshot URLs from cached depth charts + rosters,
+  // then fetch all headshot PNGs in parallel.
+  var wave2Requests = [];
+  var wave2Teams = [];
+
+  uniqueTeams.forEach(function(teamName) {
+    if (teamName in QB_HEADSHOT_BLOB_CACHE_) return;
+
+    var url = getQbHeadshotUrl_(teamName);
+    if (url) {
+      wave2Requests.push({ url: url, muteHttpExceptions: true });
+      wave2Teams.push(teamName);
+    } else {
+      QB_HEADSHOT_BLOB_CACHE_[teamName] = null;
+    }
+  });
+
+  if (wave2Requests.length > 0) {
+    var wave2Responses = fetchAllChunked_(wave2Requests, 32);
+
+    wave2Responses.forEach(function(response, idx) {
+      var teamName = wave2Teams[idx];
+      var code = response ? response.getResponseCode() : 0;
+      if (response && code === 200) {
+        QB_HEADSHOT_BLOB_CACHE_[teamName] = response.getBlob().setName(teamName + "_qb.png");
+      } else {
+        Logger.log("QB headshot fetch failed for " + teamName + " (HTTP " + code + ")");
+        QB_HEADSHOT_BLOB_CACHE_[teamName] = null;
+      }
+    });
+  }
 }
 
 // Builds one combined "Away QB + Away Logo @ Home Logo + Home QB" image per
@@ -401,26 +633,40 @@ function buildMatchupImageBlobs(schedule) {
     presentation.saveAndClose();
     var fileId = presentation.getId();
 
-    // Fetch each slide as a PNG thumbnail and store it against its column index.
+    // Fetch each slide's thumbnail metadata, then download all PNGs in parallel.
+    var authHeader = { Authorization: "Bearer " + ScriptApp.getOAuthToken() };
+    var thumbnailRequests = [];
+    var thumbnailIndices = [];
+
     matchupIndices.forEach(function(idx, s) {
       try {
         var slideId = slides[s].getObjectId();
         var thumbnail = Slides.Presentations.Pages.getThumbnail(fileId, slideId, {
           "thumbnailProperties.thumbnailSize": "LARGE"
         });
-        var response = UrlFetchApp.fetch(thumbnail.getContentUrl(), {
-          headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() },
+        thumbnailRequests.push({
+          url: thumbnail.getContentUrl(),
+          headers: authHeader,
           muteHttpExceptions: true
         });
-        if (response.getResponseCode() === 200) {
-          blobsByIndex[idx] = response.getBlob().setName("matchup_" + idx + "_images.png");
-        } else {
-          Logger.log("Thumbnail fetch failed for matchup index " + idx + " (HTTP " + response.getResponseCode() + ")");
-        }
+        thumbnailIndices.push(idx);
       } catch (e) {
         Logger.log("Could not generate composite image for matchup index " + idx + ": " + e);
       }
     });
+
+    if (thumbnailRequests.length > 0) {
+      var thumbnailResponses = fetchAllChunked_(thumbnailRequests, 32);
+      thumbnailResponses.forEach(function(response, i) {
+        var idx = thumbnailIndices[i];
+        var code = response ? response.getResponseCode() : 0;
+        if (response && code === 200) {
+          blobsByIndex[idx] = response.getBlob().setName("matchup_" + idx + "_images.png");
+        } else {
+          Logger.log("Thumbnail fetch failed for matchup index " + idx + " (HTTP " + code + ")");
+        }
+      });
+    }
 
     DriveApp.getFileById(fileId).setTrashed(true); // clean up the temp file
 
@@ -440,22 +686,27 @@ function buildMatchupImageBlobs(schedule) {
 // generateForm() and the throwaway previewForm(), so preview mode can never
 // drift out of sync with what actually gets published.
 function buildFormItems(form, schedule, masterSpreadsheet) {
+  var ctx = getWeekContext_();
   var titles = schedule[0];
   var favorites = schedule[1];
   var favoritesProbs = schedule[2];
   var awayTeams = schedule[3];
   var homeTeams = schedule[4];
-  titles[0] = "What is your name?";
 
-  var firstGameTime = titles[1].match(/\(([^)]+)\)/)[0]; // Get time of first game from parentheses of first title
+  var firstGameTimeMatch = titles[1] ? String(titles[1]).match(/\(([^)]+)\)/) : null;
+  var firstGameTime = firstGameTimeMatch ? firstGameTimeMatch[0] : ""; // Get time of first game from parentheses of first title
 
-  form.setTitle("NFL " + WEEK_NAME + " Pick 'Em")
-  form.setDescription("Get your picks in before the first game this week " + firstGameTime + ".\n\nEach correct pick is worth " + SCORE_MULTIPLIER + " points.\n\nView this week's live standings here:\n" + masterSpreadsheet.getUrl().replace("/edit", ""));
+  form.setTitle("NFL " + ctx.weekName + " Pick 'Em");
+  form.setDescription("Get your picks in before the first game this week " + firstGameTime + ".\n\nEach correct pick is worth " + ctx.scoreMultiplier + " points.\n\nView this week's live standings here:\n" + masterSpreadsheet.getUrl().replace("/edit", ""));
   form.setAcceptingResponses(true);
 
   // WIPE OLD RESPONSES & QUESTIONS
   form.deleteAllResponses();
   form.getItems().forEach(item => form.deleteItem(item));
+
+  // Prefetch all team depth charts, rosters, records, logos, and QB headshots
+  // in parallel before building composite images and question titles.
+  prefetchMatchupAssets_(schedule);
 
   // Build all combined "Away QB + Away Logo @ Home Logo + Home QB" images up
   // front, in one temp file.
@@ -465,7 +716,7 @@ function buildFormItems(form, schedule, masterSpreadsheet) {
   var matchupList = [];
 
   for (var i = 0; i < titles.length; i++) {
-    var title = titles[i];
+    var title = i === 0 ? "What is your name?" : titles[i];
     var favorite = favorites[i];
     var favoritesProb = favoritesProbs[i];
     var awayTeam = awayTeams[i];
@@ -643,9 +894,10 @@ function submitVegasLineResponse_(form, schedule) {
 // the Execution Log will call out any team whose mapped QB name didn't
 // match anyone on that team's roster, before you touch the live form.
 function previewForm(schedule) {
+  var ctx = getWeekContext_();
   var masterSpreadsheet = SpreadsheetApp.openById(MASTER_SHEET_ID);
 
-  var previewForm = FormApp.create("PREVIEW - NFL " + WEEK_NAME + " Pick 'Em");
+  var previewForm = FormApp.create("PREVIEW - NFL " + ctx.weekName + " Pick 'Em");
   buildFormItems(previewForm, schedule, masterSpreadsheet);
 
   Logger.log("Preview form (edit view): " + previewForm.getEditUrl());
@@ -698,4 +950,8 @@ function generateForm(schedule) {
   // Auto-submit the "Vegas Line" entry now that the form is linked to the sheet
   submitVegasLineResponse_(masterForm, schedule);
   SpreadsheetApp.flush();
+
+  return {
+    staleQbWarnings: STALE_QB_WARNINGS_.slice()
+  };
 }
