@@ -1,0 +1,10 @@
+{
+  "name": "pickemetrics",
+  "private": true,
+  "description": "NFL Pick 'Em Google Apps Script project and local clasp maintenance scripts",
+  "scripts": {
+    "deployments": "clasp deployments",
+    "cleanup-deployments": "node scripts/cleanup-deployments.mjs",
+    "deploy-webapp": "node scripts/deploy-webapp.mjs"
+  }
+}

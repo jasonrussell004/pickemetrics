@@ -1,0 +1,14 @@
+# Local tooling, docs, and git metadata — never push these to Apps Script.
+# Note: clasp uses multimatch globs (so directories need /**).
+scripts/**
+**/scripts/**
+**/*.mjs
+package.json
+package-lock.json
+README.md
+**/*.md
+**/node_modules/**
+.git/**
+.gitignore
+.clasp.json
+.clasprc.json
