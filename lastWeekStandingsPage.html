@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <style>
+    /* Matches the clean, transparent-on-white look of Live Season Standings
+       and the Discussion page on Google Sites (zero Sheets toolbar/UI chrome). */
+    :root {
+      color-scheme: light;
+      --border: #d9d9d9;
+      --divider: #b7b7b7;
+      --header-bg: #f3f4f6;
+      --label-bg: #fafafa;
+      --text: #111111;
+      --muted: #5f6368;
+      --link: #1a73e8;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: transparent;
+      color: var(--text);
+      font: 13px/1.35 Arial, Helvetica, sans-serif;
+    }
+    .wrap {
+      width: 100%;
+      padding: 4px 6px 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .table-scroll {
+      max-width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    table {
+      border-collapse: collapse;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      margin: 0 auto;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 5px 10px;
+      vertical-align: middle;
+      white-space: nowrap;
+    }
+    thead th {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: var(--header-bg);
+      font-weight: 700;
+      text-align: center;
+      border-bottom: 2px solid var(--divider);
+    }
+    thead th.label-col {
+      text-align: left;
+      z-index: 3;
+      left: 0;
+    }
+    tbody th.label-col {
+      position: sticky;
+      left: 0;
+      z-index: 1;
+      background: var(--label-bg);
+      font-weight: 600;
+      text-align: left;
+      white-space: normal;
+      max-width: 240px;
+      min-width: 170px;
+    }
+    tbody td {
+      text-align: center;
+      min-width: 72px;
+    }
+    tr.summary-end th,
+    tr.summary-end td {
+      border-bottom: 2px solid var(--divider);
+    }
+    tr.footer-start th,
+    tr.footer-start td {
+      border-top: 2px solid var(--divider);
+    }
+    .empty {
+      color: var(--muted);
+      padding: 18px;
+      text-align: center;
+    }
+    .sheet-link {
+      margin-top: 6px;
+      font-size: 11px;
+      color: var(--muted);
+      text-align: right;
+    }
+    .sheet-link a {
+      color: var(--link);
+      text-decoration: none;
+    }
+    .sheet-link a:hover {
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <? if (!data || !data.rows || data.rows.length === 0) { ?>
+      <div class="empty">No standings data available yet.</div>
+    <? } else { ?>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <? for (var h = 0; h < data.headers.length; h++) { ?>
+                <th class="<?= data.headers[h].isLabel ? 'label-col' : '' ?>"><?= data.headers[h].text ?></th>
+              <? } ?>
+            </tr>
+          </thead>
+          <tbody>
+            <?
+              for (var r = 0; r < data.rows.length; r++) {
+                var row = data.rows[r];
+                var nextRow = r + 1 < data.rows.length ? data.rows[r + 1] : null;
+                var prevRow = r > 0 ? data.rows[r - 1] : null;
+                var rowClasses = [];
+                if (row.isSummary && nextRow && !nextRow.isSummary) rowClasses.push("summary-end");
+                if (row.isFooter && prevRow && !prevRow.isFooter) rowClasses.push("footer-start");
+            ?>
+              <tr class="<?= rowClasses.join(' ') ?>">
+                <th class="label-col"><?= row.label ?></th>
+                <?
+                  for (var c = 0; c < row.cells.length; c++) {
+                    var cell = row.cells[c];
+                    var styles = [];
+                    if (cell.bg) styles.push("background-color:" + cell.bg);
+                    if (cell.fg) styles.push("color:" + cell.fg);
+                    if (cell.bold) styles.push("font-weight:700");
+                ?>
+                  <td style="<?= styles.join(';') ?>"><?= cell.text ?></td>
+                <? } ?>
+              </tr>
+            <? } ?>
+          </tbody>
+        </table>
+      </div>
+      <? if (data.sheetUrl) { ?>
+        <div class="sheet-link">
+          <a href="<?= data.sheetUrl ?>" target="_blank" rel="noopener">Open <?= data.weekName ?> in Google Sheets &#8599;</a>
+        </div>
+      <? } ?>
+    <? } ?>
+  </div>
+</body>
+</html>

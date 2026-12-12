@@ -21,7 +21,10 @@ function updateMasterSheet() {
 
     var thisWeekSheet = lastWeekSheet.copyTo(standingsSpreadsheet);
     thisWeekSheet.setName(thisWeekSheetName);
-    CacheService.getScriptCache().remove(LAST_WEEK_STANDINGS_URL_CACHE_KEY);
+    CacheService.getScriptCache().removeAll([
+      LAST_WEEK_STANDINGS_URL_CACHE_KEY,
+      LAST_WEEK_STANDINGS_TABLE_CACHE_KEY
+    ]);
 
     if (lastWeekSheet.getRange(standingsFirstRow, 1).getFormula() !== "") {
       // var lastWeekStandings = masterStandingsSheet.getRange(standingsFirstRow, 1, masterStandingsSheet.getLastRow()-(standingsFirstRow-1), standingsColumns).getValues();
