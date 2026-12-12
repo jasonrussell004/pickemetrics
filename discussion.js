@@ -48,13 +48,18 @@ var MAX_NAME_LENGTH = 40;
 var MAX_MESSAGE_LENGTH = 1000;
 var MAX_POSTS_PER_MINUTE = 6; // across all visitors combined
 
-// Serves the discussion page by default, or returns the dynamic URL of the
-// second-to-last weekly tab in Season Standings when requested with
+// Serves the discussion page by default, the clean transposed Last Week's
+// Standings table when ?page=lastWeekStandings is passed, or the dynamic URL
+// of the second-to-last weekly tab in Season Standings when requested with
 // ?action=lastWeekStandingsUrl (supports JSON and optional ?callback= JSONP).
 // The ALLOWALL frame option is what lets the page be embedded in an iframe
 // on Google Sites or any other domain.
 function doGet(e) {
   var params = (e && e.parameter) || {};
+
+  if (params.page === "lastWeekStandings") {
+    return renderLastWeekStandingsPage_();
+  }
 
   if (params.action === "lastWeekStandingsUrl") {
     var payload = JSON.stringify({ url: getLastWeeksStandingsURL() });
