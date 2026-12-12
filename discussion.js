@@ -3,7 +3,7 @@
 // with one "General" board plus one board per week.
 //
 // Posts live in the spreadsheet identified by DISCUSSION_SHEET_ID (defined
-// in main.gs), which only you can open. Visitors never touch the sheet: the
+// in main.js), which only you can open. Visitors never touch the sheet: the
 // web app runs as you and reads/writes it for them.
 //
 // BOARDS = TABS
@@ -24,7 +24,7 @@
 var DISCUSSION_TAB = "General";
 
 // Tabs in the standings spreadsheet that are NOT weeks. Keep in sync with
-// the exclusion list in seasonStandings.gs.
+// the exclusion list in seasonStandings.js.
 var DISCUSSION_NON_WEEK_TABS = ["Season Standings", "ESPN API"];
 
 // What to do with a discussion tab whose week no longer exists in the
