@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <style>
+    /* The page sits on a white site, so it is always light-on-transparent:
+       no dark mode (light text on a white page would be unreadable). */
+    :root {
+      color-scheme: light;
+      --bg: #ffffff;       /* input boxes and the week menu */
+      --text: #000000;
+      --muted: #555e68;
+      --line: #d5dae0;
+      --accent: #007bff;
+      --card: #f6f8fa;
+    }
+    * { box-sizing: border-box; }
+    html { background: transparent; }
+    body {
+      margin: 0;
+      padding: 12px;
+      background: transparent;
+      color: var(--text);
+      font: 15px/1.45 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+    .wrap { max-width: 720px; margin: 0 auto; }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid var(--line);
+    }
+    button.tab {
+      white-space: nowrap;
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    button.tab[aria-selected="true"] {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 600;
+    }
+    /* "This Week" + arrow behave as one joined control. */
+    .split { position: relative; display: inline-flex; }
+    .split button.tab.seg-left { border-radius: 999px 0 0 999px; }
+    .split button.tab.seg-right {
+      border-radius: 0 999px 999px 0;
+      border-left-width: 0;
+      padding: 6px 11px;
+    }
+    .menu {
+      position: absolute;
+      top: calc(100% + 4px);
+      left: 0;
+      z-index: 10;
+      min-width: 100%;
+      max-height: 220px;
+      overflow-y: auto;
+      padding: 4px;
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, .18);
+    }
+    .menu[hidden] { display: none; }
+    .menu button.item {
+      display: block;
+      width: 100%;
+      text-align: left;
+      white-space: nowrap;
+      padding: 8px 12px;
+      border-radius: 6px;
+      background: none;
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .menu button.item:hover { background: var(--card); }
+    .menu button.item[aria-current="true"] { color: var(--accent); font-weight: 700; }
+    form.composer {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 16px;
+    }
+    form.composer.reply { margin: 8px 0 0; background: var(--bg); }
+    .posting-to { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+    .posting-to b { color: var(--text); }
+    [hidden] { display: none !important; }
+    input[type=text], input[type=date], select, textarea {
+      width: 100%;
+      padding: 8px 10px;
+      margin-bottom: 8px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--bg);
+      color: var(--text);
+      font: inherit;
+    }
+    textarea { min-height: 70px; resize: vertical; }
+    .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+    .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    button {
+      border: 0;
+      border-radius: 6px;
+      padding: 8px 14px;
+      background: var(--accent);
+      color: #fff;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:disabled { opacity: .55; cursor: default; }
+    button.link {
+      background: none;
+      color: var(--accent);
+      padding: 0;
+      font-weight: 500;
+      font-size: 13px;
+    }
+    .count { color: var(--muted); font-size: 12px; margin-left: auto; }
+    .notice { font-size: 13px; margin: 6px 0 0; }
+    .notice.ok { color: #2e8540; }
+    .notice.err { color: #c0392b; }
+    .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .toolbar h2 { margin: 0; font-size: 17px; }
+    .post { margin: 0 0 12px; }
+    .post .head { font-size: 13px; color: var(--muted); }
+    .post .head b { color: var(--text); }
+    .post .body { margin: 2px 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .children { margin-left: 14px; padding-left: 12px; border-left: 2px solid var(--line); }
+    .children.flat { margin-left: 0; }
+    .empty, .loading { color: var(--muted); text-align: center; padding: 24px 0; }
+
+    /* Search */
+    .tools { display: flex; gap: 14px; }
+    .search-panel {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 16px;
+    }
+    .search-panel label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+    .search-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+    .search-grid .wide { grid-column: 1 / -1; }
+    @media (max-width: 440px) { .search-grid { grid-template-columns: 1fr; } }
+    .search-panel .row button.secondary {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--line);
+      font-weight: 500;
+    }
+    .results-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .chip {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 1px 9px;
+      font-size: 12px;
+      font-weight: 500;
+      margin-right: 6px;
+    }
+    .tag { font-size: 12px; color: var(--muted); margin-left: 4px; }
+    mark { background: #fff0a0; color: #000; border-radius: 2px; padding: 0 1px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="tabs" id="tabs" role="tablist" aria-label="Discussion boards"></div>
+
+    <form class="search-panel" id="searchForm" hidden>
+      <div class="search-grid">
+        <div>
+          <label for="sText">Message contains</label>
+          <input type="text" id="sText" name="text" maxlength="100" autocomplete="off" placeholder="Words or part of a word">
+        </div>
+        <div>
+          <label for="sAuthor">Author</label>
+          <input type="text" id="sAuthor" name="author" maxlength="100" autocomplete="off" placeholder="Name (try anon for Anonymous)">
+        </div>
+        <div>
+          <label for="sStart">From date</label>
+          <input type="date" id="sStart" name="start">
+        </div>
+        <div>
+          <label for="sEnd">To date</label>
+          <input type="date" id="sEnd" name="end">
+        </div>
+        <div class="wide">
+          <label for="sScope">Search in</label>
+          <select id="sScope" name="scope">
+            <option value="all">All boards</option>
+            <option value="board">This board only</option>
+          </select>
+        </div>
+      </div>
+      <div class="row">
+        <button type="submit">Search</button>
+        <button type="button" class="secondary" id="clearSearchBtn">Clear</button>
+      </div>
+      <p class="notice" id="searchNotice"></p>
+    </form>
+
+    <form class="composer" id="mainForm">
+      <div class="posting-to">Posting to <b data-board>...</b></div>
+      <input type="text" name="name" maxlength="40" placeholder="Name (optional, leave blank to post as Anonymous)">
+      <textarea name="message" maxlength="1000" placeholder="Share your thoughts..." required></textarea>
+      <div class="hp" aria-hidden="true">
+        <label>Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label>
+      </div>
+      <div class="row">
+        <button type="submit">Post</button>
+        <span class="count" data-count>0 / 1000</span>
+      </div>
+      <p class="notice" data-notice></p>
+    </form>
+
+    <div class="toolbar">
+      <h2 id="boardTitle">Discussion</h2>
+      <span class="tools">
+        <button type="button" class="link" id="searchToggle" aria-expanded="false">Search</button>
+        <button type="button" class="link" id="refreshBtn">Refresh</button>
+      </span>
+    </div>
+
+    <div id="thread"><div class="loading">Loading discussion...</div></div>
+    <div id="results" hidden></div>
+  </div>
+
+  <script>
+    var MAX_VISIBLE_DEPTH = 4; // replies deeper than this stay at the same indent
+
+    var boards = [];
+    var currentBoard = null;
+
+    function showNotice(form, text, kind) {
+      var el = form.querySelector("[data-notice]");
+      el.textContent = text || "";
+      el.className = "notice " + (kind || "");
+    }
+
+    function formatTime(ms) {
+      if (!ms) return "";
+      var d = new Date(ms);
+      return d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) + " " +
+             d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    }
+
+    // ---------------------------------------------------------------
+    // Boards (tabs)
+    // ---------------------------------------------------------------
+
+    // The server sends boards as: General, then the weeks newest-first. So
+    // boards[0] is General, boards[1] is the current week ("This Week"), and
+    // boards[2..] are the previous weeks in the drop-down.
+    var ARROW = "▾";
+    var menuEl = null;
+    var arrowBtn = null;
+    var splitEl = null;
+
+    function closeMenu() {
+      if (!menuEl) return;
+      menuEl.hidden = true;
+      arrowBtn.setAttribute("aria-expanded", "false");
+    }
+
+    function toggleMenu() {
+      var willOpen = menuEl.hidden;
+      menuEl.hidden = !willOpen;
+      arrowBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+    }
+
+    // Close the menu when clicking anywhere else, or pressing Escape.
+    document.addEventListener("click", function(e) {
+      if (splitEl && !splitEl.contains(e.target)) closeMenu();
+    });
+    document.addEventListener("keydown", function(e) {
+      if (e.key === "Escape") closeMenu();
+    });
+
+    function makeTab(label, selected, onClick) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "tab";
+      btn.setAttribute("role", "tab");
+      btn.setAttribute("aria-selected", selected ? "true" : "false");
+      btn.textContent = label;
+      btn.addEventListener("click", onClick);
+      return btn;
+    }
+
+    // Board names come from sheet tab names, so they're set with
+    // textContent like every other piece of text on this page.
+    function renderTabs() {
+      var tabsEl = document.getElementById("tabs");
+      tabsEl.textContent = "";
+      menuEl = arrowBtn = splitEl = null;
+      if (!boards.length) return;
+
+      // General is always shown.
+      var general = boards[0];
+      tabsEl.appendChild(makeTab(general, currentBoard === general, function() {
+        selectBoard(general);
+      }));
+
+      if (boards.length < 2) return;
+
+      var thisWeek = boards[1];
+      var previousWeeks = boards.slice(2);
+      var olderSelected = previousWeeks.indexOf(currentBoard) !== -1;
+      // The whole This Week control lights up whenever ANY week is open.
+      var weekSelected = boards.indexOf(currentBoard) > 0;
+
+      splitEl = document.createElement("div");
+      splitEl.className = "split";
+
+      // For an earlier week, the label becomes that week (e.g. "Week 5") and
+      // tapping it reopens the list; otherwise it reads "This Week" and jumps
+      // to the current week.
+      var thisWeekBtn = makeTab(olderSelected ? currentBoard : "This Week", weekSelected, function() {
+        if (olderSelected) {
+          toggleMenu();
+        } else {
+          selectBoard(thisWeek);
+        }
+      });
+      thisWeekBtn.classList.add("seg-left");
+      splitEl.appendChild(thisWeekBtn);
+
+      // Only offer the arrow when there are earlier weeks to pick from.
+      if (previousWeeks.length) {
+        arrowBtn = makeTab(ARROW, weekSelected, function(e) {
+          e.stopPropagation();
+          toggleMenu();
+        });
+        arrowBtn.classList.add("seg-right");
+        arrowBtn.removeAttribute("role");
+        arrowBtn.setAttribute("aria-haspopup", "true");
+        arrowBtn.setAttribute("aria-expanded", "false");
+        arrowBtn.setAttribute("aria-label", "Choose a previous week");
+        splitEl.appendChild(arrowBtn);
+
+        menuEl = document.createElement("div");
+        menuEl.className = "menu";
+        menuEl.setAttribute("role", "menu");
+        menuEl.hidden = true;
+
+        // This Week first, then the earlier weeks newest-first.
+        boards.slice(1).forEach(function(name, index) {
+          var item = document.createElement("button");
+          item.type = "button";
+          item.className = "item";
+          item.setAttribute("role", "menuitem");
+          if (name === currentBoard) item.setAttribute("aria-current", "true");
+          item.textContent = index === 0 ? "This Week (" + name + ")" : name;
+          item.addEventListener("click", function() {
+            closeMenu();
+            selectBoard(name);
+          });
+          menuEl.appendChild(item);
+        });
+        splitEl.appendChild(menuEl);
+      }
+
+      tabsEl.appendChild(splitEl);
+    }
+
+    // What to call a board in the "Posting to" line and the heading.
+    function displayName(board) {
+      if (boards.length > 1 && board === boards[1]) return board + " (this week)";
+      return board;
+    }
+
+    function applyBoardLabels() {
+      var label = currentBoard ? displayName(currentBoard) : "";
+      mainForm.querySelector("[data-board]").textContent = label;
+      document.getElementById("boardTitle").textContent =
+        searching ? "Search results" : (label || "Discussion");
+
+      // "This board only" names the board that's open right now.
+      if (scopeSelect) {
+        scopeSelect.options[1].textContent = label ? "Only " + label : "This board only";
+      }
+    }
+
+    function selectBoard(name) {
+      if (searching) setSearchView(false); // leave the results first
+      if (name === currentBoard) return;
+      currentBoard = name;
+      renderTabs();
+      applyBoardLabels();
+      showNotice(mainForm, "", "");
+      loadPosts(true);
+    }
+
+    function loadBoards() {
+      google.script.run
+        .withSuccessHandler(function(list) {
+          boards = list || [];
+          if (!boards.length) {
+            document.getElementById("thread").innerHTML =
+              '<div class="empty">No discussion boards are set up yet.</div>';
+            return;
+          }
+          // Open on This Week (the newest week) when there is one, otherwise
+          // General. A Refresh keeps whatever board is open, unless it has
+          // gone away.
+          if (!currentBoard || boards.indexOf(currentBoard) === -1) {
+            currentBoard = boards.length > 1 ? boards[1] : boards[0];
+          }
+          renderTabs();
+          applyBoardLabels();
+          loadPosts(false);
+        })
+        .withFailureHandler(function() {
+          document.getElementById("thread").innerHTML =
+            '<div class="empty">Could not load the discussion. Please try Refresh.</div>';
+        })
+        .getBoards();
+    }
+
+    // ---------------------------------------------------------------
+    // Posts
+    // ---------------------------------------------------------------
+
+    // Everything user-supplied goes through textContent, never innerHTML,
+    // so a post can't inject markup or scripts.
+    function renderPost(post, childrenByParent, depth) {
+      var wrap = document.createElement("div");
+      wrap.className = "post";
+
+      var head = document.createElement("div");
+      head.className = "head";
+      var name = document.createElement("b");
+      name.textContent = post.name || "Anonymous";
+      head.appendChild(name);
+      head.appendChild(document.createTextNode(" · " + formatTime(post.time)));
+      wrap.appendChild(head);
+
+      var body = document.createElement("div");
+      body.className = "body";
+      body.textContent = post.message;
+      wrap.appendChild(body);
+
+      var replyBtn = document.createElement("button");
+      replyBtn.type = "button";
+      replyBtn.className = "link";
+      replyBtn.textContent = "Reply";
+      replyBtn.addEventListener("click", function() {
+        toggleReplyForm(wrap, replyBtn, post.id);
+      });
+      wrap.appendChild(replyBtn);
+
+      var kids = childrenByParent[post.id] || [];
+      if (kids.length) {
+        var box = document.createElement("div");
+        box.className = "children" + (depth >= MAX_VISIBLE_DEPTH ? " flat" : "");
+        kids.forEach(function(kid) {
+          box.appendChild(renderPost(kid, childrenByParent, depth + 1));
+        });
+        wrap.appendChild(box);
+      }
+      return wrap;
+    }
+
+    function toggleReplyForm(postEl, replyBtn, parentId) {
+      var existing = postEl.querySelector(":scope > form.reply");
+      if (existing) { existing.remove(); return; }
+
+      var form = document.createElement("form");
+      form.className = "composer reply";
+      form.innerHTML =
+        '<input type="text" name="name" maxlength="40" placeholder="Name (optional)">' +
+        '<textarea name="message" maxlength="1000" placeholder="Write a reply..." required></textarea>' +
+        '<div class="hp" aria-hidden="true"><input type="text" name="website" tabindex="-1" autocomplete="off"></div>' +
+        '<div class="row"><button type="submit">Reply</button></div>' +
+        '<p class="notice" data-notice></p>';
+      form.addEventListener("submit", function(e) {
+        e.preventDefault();
+        sendPost(form, parentId, true);
+      });
+      replyBtn.insertAdjacentElement("afterend", form);
+      form.querySelector("textarea").focus();
+    }
+
+    function renderThread(posts) {
+      var container = document.getElementById("thread");
+      container.textContent = "";
+
+      if (!posts.length) {
+        var empty = document.createElement("div");
+        empty.className = "empty";
+        empty.textContent = "No posts yet. Be the first to start the conversation!";
+        container.appendChild(empty);
+        return;
+      }
+
+      var byId = {};
+      posts.forEach(function(p) { byId[p.id] = p; });
+
+      var childrenByParent = {};
+      var roots = [];
+      posts.forEach(function(p) {
+        // A reply whose parent is hidden or gone is shown as a top-level post.
+        if (p.parentId && byId[p.parentId]) {
+          (childrenByParent[p.parentId] = childrenByParent[p.parentId] || []).push(p);
+        } else {
+          roots.push(p);
+        }
+      });
+
+      // Newest topics first; replies read oldest-first like a conversation.
+      roots.sort(function(a, b) { return b.time - a.time; });
+      Object.keys(childrenByParent).forEach(function(k) {
+        childrenByParent[k].sort(function(a, b) { return a.time - b.time; });
+      });
+
+      roots.forEach(function(p) {
+        container.appendChild(renderPost(p, childrenByParent, 0));
+      });
+    }
+
+    function loadPosts(showLoading) {
+      var container = document.getElementById("thread");
+      var board = currentBoard;
+
+      if (showLoading) {
+        container.innerHTML = '<div class="loading">Loading discussion...</div>';
+      }
+
+      google.script.run
+        .withSuccessHandler(function(posts) {
+          // The reader may have switched boards while this was loading.
+          if (board !== currentBoard) return;
+          renderThread(posts);
+        })
+        .withFailureHandler(function() {
+          if (board !== currentBoard) return;
+          container.innerHTML =
+            '<div class="empty">Could not load the discussion. Please try Refresh.</div>';
+        })
+        .getPosts(board);
+    }
+
+    function sendPost(form, parentId, isReply) {
+      var button = form.querySelector("button[type=submit]");
+      var board = currentBoard;
+      var payload = {
+        board: board,
+        name: form.elements.name.value,
+        message: form.elements.message.value,
+        website: form.elements.website.value,
+        parentId: parentId || ""
+      };
+
+      button.disabled = true;
+      showNotice(form, "Posting...", "");
+
+      google.script.run
+        .withSuccessHandler(function(result) {
+          button.disabled = false;
+          if (!result.ok) {
+            showNotice(form, result.error, "err");
+            return;
+          }
+          form.elements.message.value = "";
+          updateCount();
+          if (result.pending) {
+            showNotice(form, "Thanks! Your post will show up once it has been approved.", "ok");
+          } else {
+            showNotice(form, "Posted!", "ok");
+            if (board === currentBoard) loadPosts(false);
+          }
+          if (isReply) {
+            setTimeout(function() { if (form.parentNode) form.remove(); }, result.pending ? 2500 : 600);
+          }
+        })
+        .withFailureHandler(function() {
+          button.disabled = false;
+          showNotice(form, "Something went wrong. Please try again.", "err");
+        })
+        .submitPost(payload);
+    }
+
+    var mainForm = document.getElementById("mainForm");
+    var countEl = mainForm.querySelector("[data-count]");
+
+    function updateCount() {
+      countEl.textContent = mainForm.elements.message.value.length + " / 1000";
+    }
+
+    mainForm.elements.message.addEventListener("input", updateCount);
+    mainForm.addEventListener("submit", function(e) {
+      e.preventDefault();
+      sendPost(mainForm, "", false);
+    });
+    document.getElementById("refreshBtn").addEventListener("click", loadBoards);
+
+    // ---------------------------------------------------------------
+    // Search
+    // ---------------------------------------------------------------
+    var searchPanel = document.getElementById("searchForm");
+    var searchToggle = document.getElementById("searchToggle");
+    var searchNotice = document.getElementById("searchNotice");
+    var searchSubmit = searchPanel.querySelector("button[type=submit]");
+    var scopeSelect = searchPanel.elements.scope;
+    var resultsEl = document.getElementById("results");
+    var searching = false;
+    var searchSeq = 0; // lets a newer search or Clear cancel an older one
+
+    function setSearchNotice(text, kind) {
+      searchNotice.textContent = text || "";
+      searchNotice.className = "notice " + (kind || "");
+    }
+
+    // Swap between the normal board view and the search results.
+    function setSearchView(on) {
+      searching = on;
+      mainForm.hidden = on;
+      document.getElementById("thread").hidden = on;
+      resultsEl.hidden = !on;
+      applyBoardLabels();
+    }
+
+    // "2025-11-06" from a date box -> a timestamp in the reader's own time
+    // zone: midnight at the start of that day, or the last instant of it.
+    function parseDay(value, endOfDay) {
+      var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || "");
+      if (!m) return 0;
+      var d = endOfDay
+        ? new Date(+m[1], +m[2] - 1, +m[3], 23, 59, 59, 999)
+        : new Date(+m[1], +m[2] - 1, +m[3]);
+      return d.getTime();
+    }
+
+    // Text with the matched stretches wrapped in <mark>. Built from text
+    // nodes only, so a post can never inject markup.
+    function appendHighlighted(parent, text, ranges) {
+      var pos = 0;
+      (ranges || []).forEach(function(r) {
+        if (r[0] < pos) return;
+        if (r[0] > pos) parent.appendChild(document.createTextNode(text.slice(pos, r[0])));
+        var mark = document.createElement("mark");
+        mark.textContent = text.slice(r[0], r[1]);
+        parent.appendChild(mark);
+        pos = r[1];
+      });
+      if (pos < text.length) parent.appendChild(document.createTextNode(text.slice(pos)));
+    }
+
+    function renderResult(r) {
+      var wrap = document.createElement("div");
+      wrap.className = "post";
+
+      var head = document.createElement("div");
+      head.className = "head";
+
+      var chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "chip";
+      chip.textContent = displayName(r.board);
+      chip.title = "Open this board";
+      chip.addEventListener("click", function() {
+        setSearchView(false);
+        if (r.board !== currentBoard) selectBoard(r.board);
+      });
+      head.appendChild(chip);
+
+      var name = document.createElement("b");
+      appendHighlighted(name, r.name || "Anonymous", r.authorRanges);
+      head.appendChild(name);
+      head.appendChild(document.createTextNode(" · " + formatTime(r.time)));
+
+      if (r.parentId) {
+        var tag = document.createElement("span");
+        tag.className = "tag";
+        tag.textContent = "(reply)";
+        head.appendChild(tag);
+      }
+      wrap.appendChild(head);
+
+      var body = document.createElement("div");
+      body.className = "body";
+      appendHighlighted(body, r.message, r.ranges);
+      wrap.appendChild(body);
+
+      return wrap;
+    }
+
+    function renderResults(res) {
+      resultsEl.textContent = "";
+
+      var head = document.createElement("div");
+      head.className = "results-head";
+
+      var summary = document.createElement("span");
+      if (!res.total) {
+        summary.textContent = "No matching posts.";
+      } else if (res.truncated) {
+        summary.textContent = "Showing the best " + res.results.length + " of " + res.total +
+          " matches. Narrow the search to see the rest.";
+      } else {
+        summary.textContent = res.total + (res.total === 1 ? " match" : " matches");
+      }
+      head.appendChild(summary);
+
+      var back = document.createElement("button");
+      back.type = "button";
+      back.className = "link";
+      back.textContent = "Back to discussion";
+      back.addEventListener("click", function() { setSearchView(false); });
+      head.appendChild(back);
+      resultsEl.appendChild(head);
+
+      res.results.forEach(function(r) { resultsEl.appendChild(renderResult(r)); });
+    }
+
+    function clearSearch() {
+      searchSeq++;                 // drop any search still in flight
+      searchPanel.reset();         // empties the boxes and resets the scope
+      searchSubmit.disabled = false;
+      setSearchNotice("", "");
+      if (searching) setSearchView(false);
+    }
+
+    searchToggle.addEventListener("click", function() {
+      var open = searchPanel.hidden;
+      searchPanel.hidden = !open;
+      searchToggle.setAttribute("aria-expanded", open ? "true" : "false");
+      if (open) {
+        searchPanel.elements.text.focus();
+      } else if (searching) {
+        setSearchView(false);
+      }
+    });
+
+    document.getElementById("clearSearchBtn").addEventListener("click", clearSearch);
+
+    searchPanel.addEventListener("submit", function(e) {
+      e.preventDefault();
+      var f = searchPanel.elements;
+      var startMs = parseDay(f.start.value, false);
+      var endMs = parseDay(f.end.value, true);
+
+      if (startMs && endMs && startMs > endMs) {
+        setSearchNotice("The start date is after the end date.", "err");
+        return;
+      }
+
+      var payload = {
+        text: f.text.value,
+        author: f.author.value,
+        startMs: startMs,
+        endMs: endMs,
+        board: f.scope.value === "board" ? currentBoard : ""
+      };
+
+      var seq = ++searchSeq;
+      searchSubmit.disabled = true;
+      setSearchNotice("Searching...", "");
+
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (seq !== searchSeq) return;
+          searchSubmit.disabled = false;
+          if (!res.ok) {
+            setSearchNotice(res.error, "err");
+            return;
+          }
+          setSearchNotice("", "");
+          renderResults(res);
+          setSearchView(true);
+        })
+        .withFailureHandler(function() {
+          if (seq !== searchSeq) return;
+          searchSubmit.disabled = false;
+          setSearchNotice("Search failed. Please try again.", "err");
+        })
+        .searchPosts(payload);
+    });
+
+    loadBoards();
+  </script>
+</body>
+</html>

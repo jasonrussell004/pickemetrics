@@ -1,9 +1,9 @@
 SEASON_TYPE = 2 // 1 = pre-season; 2 = regular season; 3 = post-season
-WEEK = 9
+WEEK = 14
 YEAR = 2026
 
-// NOTIFY_SUBSCRIBERS = false
-NOTIFY_SUBSCRIBERS = true
+NOTIFY_SUBSCRIBERS = false
+// NOTIFY_SUBSCRIBERS = true
 
 LOCK_FORM = false
 // LOCK_FORM = true
@@ -20,6 +20,9 @@ STANDINGS_SHEET_ID = "1kZVUh8ONbAIBvd3lGQkQP6j9kjXS8coqZZoecQwvl9s"
 
 MAILING_SHEET_ID = "1aF6nF4oDeXnFbS-2GLMC-HT2pb-B_MkBjk8-pvAYdJE"
 MAILING_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxnjRR6Qk3jQfxjCE-0QpksOPn66NYu9_dT8JOMXMG9zgM3BcXwyETHDyZCNZPVtTDX/exec"
+
+DISCUSSION_SHEET_ID = "1cZAHZcU-gq9NG_Q5D3PHw-K1miTiLTiCMsYEwIIlw4k"
+
 SITE_URL = "https://sites.google.com/view/pickemetrics/home"
 
 WEEK_NAME = "Week " + WEEK
@@ -34,6 +37,7 @@ if (SEASON_TYPE === 1) {
 
 function main() {
   updateMasterSheet();
+  syncDiscussionTabs();
   var schedule = getEspnSchedule();
   generateForm(schedule);
   if (NOTIFY_SUBSCRIBERS) {
