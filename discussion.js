@@ -102,11 +102,6 @@ function syncDiscussionTabs() {
   Logger.log("Discussion tabs now: " + wanted.join(", "));
 }
 
-// Kept so the earlier setup instructions still work.
-function setupDiscussionSheet() {
-  syncDiscussionTabs();
-}
-
 // Weekly tab names from the standings spreadsheet, in its tab order.
 // Cached briefly because the page asks on every load.
 function getWeekBoardNames_() {
