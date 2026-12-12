@@ -49,7 +49,8 @@ var MAX_MESSAGE_LENGTH = 1000;
 var MAX_POSTS_PER_MINUTE = 6; // across all visitors combined
 
 // Serves the discussion page by default, the clean transposed Last Week's
-// Standings table when ?page=lastWeekStandings is passed, or the dynamic URL
+// Standings table when ?page=lastWeekStandings is passed, the interactive
+// Season Stats dashboard when ?page=stats is passed, or the dynamic URL
 // of the second-to-last weekly tab in Season Standings when requested with
 // ?action=lastWeekStandingsUrl (supports JSON and optional ?callback= JSONP).
 // The ALLOWALL frame option is what lets the page be embedded in an iframe
@@ -59,6 +60,10 @@ function doGet(e) {
 
   if (params.page === "lastWeekStandings") {
     return renderLastWeekStandingsPage_();
+  }
+
+  if (params.page === "stats") {
+    return renderSeasonStatsPage_();
   }
 
   if (params.action === "lastWeekStandingsUrl") {
