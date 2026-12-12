@@ -1,3 +1,25 @@
+// Enforces consistent number formats across a weekly standings tab so stale
+// cell-level formats (e.g. "0.000" leftover on columns S or U from earlier
+// weeks) can never leak into future tiebreaker columns via copyTo().
+function normalizeWeeklyStandingsNumberFormats_(sheet) {
+  var firstDataRow = 4;
+  var maxRows = sheet.getMaxRows();
+  var maxCols = sheet.getMaxColumns();
+  var numRows = maxRows - firstDataRow + 1;
+  if (numRows <= 0) return;
+
+  // Col A (Placement): whole number
+  sheet.getRange(firstDataRow, 1, numRows, 1).setNumberFormat("0");
+  // Cols C:D (Score, Perfect Score): 3 decimal places
+  if (maxCols >= 4) {
+    sheet.getRange(firstDataRow, 3, numRows, 2).setNumberFormat("0.000");
+  }
+  // Cols E+: Game picks, Tiebreaker, Weekly Double -> Automatic/General
+  if (maxCols >= 5) {
+    sheet.getRange(firstDataRow, 5, numRows, maxCols - 4).setNumberFormat("General");
+  }
+}
+
 function updateMasterSheet() {
   var ctx = getWeekContext_();
   var masterSpreadsheet = SpreadsheetApp.openById(MASTER_SHEET_ID);
@@ -21,6 +43,7 @@ function updateMasterSheet() {
 
     var thisWeekSheet = lastWeekSheet.copyTo(standingsSpreadsheet);
     thisWeekSheet.setName(thisWeekSheetName);
+    normalizeWeeklyStandingsNumberFormats_(thisWeekSheet);
     CacheService.getScriptCache().removeAll([
       LAST_WEEK_STANDINGS_URL_CACHE_KEY,
       LAST_WEEK_STANDINGS_TABLE_CACHE_KEY
@@ -42,6 +65,7 @@ function updateMasterSheet() {
       lastWeekData.setBackgrounds(backgroundColors);
       lastWeekData.setFontColorObjects(fontColorObjects);
       lastWeekData.setFontWeights(fontWeights);
+      normalizeWeeklyStandingsNumberFormats_(lastWeekSheet);
     }
 
     var clearRows = masterStandingsSheet.getLastRow() - standingsFirstRow;
