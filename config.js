@@ -123,6 +123,22 @@ function parseConfigNumber_(value, fallback) {
   return isNaN(parsed) ? fallback : parsed;
 }
 
+function parseConfigString_(rawValue, displayValue) {
+  if (displayValue !== undefined && displayValue !== null) {
+    return String(displayValue).trim();
+  }
+  if (rawValue === null || rawValue === undefined) return "";
+  return String(rawValue).trim();
+}
+
+function getConfigTypeMap_() {
+  var types = {};
+  getConfigSchema_().forEach(function(entry) {
+    types[entry[0]] = entry[2];
+  });
+  return types;
+}
+
 function invalidateConfigCache_() {
   CONFIG_CACHE_ = null;
 }
@@ -154,6 +170,14 @@ function ensureConfigSheet_(masterSpreadsheet) {
     var rows = [["Key", "Value", "Notes"]];
     schema.forEach(function(entry) {
       rows.push([entry[0], entry[1], entry[3]]);
+    });
+
+    // Format string value cells as Plain Text BEFORE writing so week keys like
+    // "2026-2-14" are never auto-parsed by Google Sheets as Date values.
+    schema.forEach(function(entry, idx) {
+      if (entry[2] === "string") {
+        sheet.getRange(idx + 2, 2).setNumberFormat("@");
+      }
     });
 
     sheet.getRange(1, 1, rows.length, 3).setValues(rows);
@@ -200,6 +224,12 @@ function ensureConfigSheet_(masterSpreadsheet) {
 
   if (missingRows.length > 0) {
     var startRow = lastRow + 1;
+    missingTypes.forEach(function(type, idx) {
+      if (type === "string") {
+        sheet.getRange(startRow + idx, 2).setNumberFormat("@");
+      }
+    });
+
     sheet.getRange(startRow, 1, missingRows.length, 3).setValues(missingRows);
 
     var boolRule = SpreadsheetApp.newDataValidation()
@@ -227,13 +257,17 @@ function getConfig_(forceRefresh) {
   var schema = getConfigSchema_();
 
   var rawByKey = {};
+  var displayByKey = {};
   var lastRow = sheet.getLastRow();
   if (lastRow >= 2) {
-    var values = sheet.getRange(2, 1, lastRow - 1, 2).getValues();
-    values.forEach(function(row) {
+    var range = sheet.getRange(2, 1, lastRow - 1, 2);
+    var values = range.getValues();
+    var displayValues = range.getDisplayValues();
+    values.forEach(function(row, idx) {
       var key = String(row[0] || "").trim();
       if (key) {
         rawByKey[key] = row[1];
+        displayByKey[key] = displayValues[idx][1];
       }
     });
   }
@@ -243,14 +277,18 @@ function getConfig_(forceRefresh) {
     var key = entry[0];
     var defaultVal = entry[1];
     var type = entry[2];
-    var raw = key in rawByKey ? rawByKey[key] : defaultVal;
+    var hasKey = key in rawByKey;
+    var raw = hasKey ? rawByKey[key] : defaultVal;
 
     if (type === "boolean") {
       config[key] = parseConfigBoolean_(raw, defaultVal);
     } else if (type === "number") {
       config[key] = parseConfigNumber_(raw, defaultVal);
     } else {
-      config[key] = raw === null || raw === undefined ? "" : String(raw).trim();
+      // Use getDisplayValues() for string keys so legacy cells previously
+      // auto-parsed by Sheets as Date objects (e.g. "2026-2-14" -> Feb 14, 2026)
+      // still read back cleanly as "2026-2-14".
+      config[key] = parseConfigString_(raw, hasKey ? displayByKey[key] : undefined);
     }
   });
 
@@ -265,6 +303,7 @@ function setConfigValues_(updates) {
   var ss = SpreadsheetApp.openById(MASTER_SHEET_ID);
   var sheet = ensureConfigSheet_(ss);
   var lastRow = sheet.getLastRow();
+  var typeByKey = getConfigTypeMap_();
 
   var rowByKey = {};
   if (lastRow >= 2) {
@@ -277,13 +316,24 @@ function setConfigValues_(updates) {
 
   Object.keys(updates).forEach(function(key) {
     var value = updates[key];
+    var isStringKey = typeByKey[key] === "string" || typeof value === "string";
+    var targetCell;
+
     if (key in rowByKey) {
-      sheet.getRange(rowByKey[key], 2).setValue(value);
+      targetCell = sheet.getRange(rowByKey[key], 2);
     } else {
       var newRow = sheet.getLastRow() + 1;
-      sheet.getRange(newRow, 1, 1, 2).setValues([[key, value]]);
+      sheet.getRange(newRow, 1).setValue(key);
+      targetCell = sheet.getRange(newRow, 2);
       rowByKey[key] = newRow;
     }
+
+    if (isStringKey) {
+      // Force Plain Text format BEFORE setting the value so strings like
+      // "2026-2-14" are never coerced into Date serial numbers by Sheets.
+      targetCell.setNumberFormat("@");
+    }
+    targetCell.setValue(value);
   });
 
   invalidateConfigCache_();
