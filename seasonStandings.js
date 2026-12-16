@@ -291,6 +291,27 @@ function seasonStandings() {
   // Weeks Played (last column) is always a whole number
   seasonStandingsSheet.getRange(3, numCols, numRows, 1).setNumberFormat("0");
 
+  // Also mirror directly into Weekly Standings' "Season Standings" tab so the
+  // two workbooks never have circular IMPORTRANGE formulas pointing at each other.
+  var masterSpreadsheet = SpreadsheetApp.openById(MASTER_SHEET_ID);
+  var masterSeasonSheet = masterSpreadsheet.getSheetByName("Season Standings");
+  if (masterSeasonSheet) {
+    if (masterSeasonSheet.getRange("A1").getFormula() !== "") {
+      masterSeasonSheet.getRange("A1").clearContent();
+    }
+    masterSeasonSheet.getRange("A1").setValue("Minimum Weeks Played for Eligibility (50% of Total Weeks)");
+    masterSeasonSheet.getRange("E1").setValue(minWeeksRequired);
+
+    if (masterSeasonSheet.getLastRow() > 2 && masterSeasonSheet.getLastColumn() > 0) {
+      masterSeasonSheet.getRange(3, 1, masterSeasonSheet.getLastRow() - 2, masterSeasonSheet.getLastColumn()).clearContent();
+    }
+    var masterOutRange = masterSeasonSheet.getRange(3, 1, numRows, numCols);
+    masterOutRange.setValues(finalOutput);
+    masterOutRange.setHorizontalAlignment("right");
+    masterSeasonSheet.getRange(3, 2, numRows, 1).setHorizontalAlignment("left");
+    masterSeasonSheet.getRange(3, numCols, numRows, 1).setNumberFormat("0");
+  }
+
   try {
     CacheService.getScriptCache().remove(SEASON_STATS_CACHE_KEY);
   } catch (e) { /* ignore cache errors */ }
