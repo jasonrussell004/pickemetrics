@@ -134,12 +134,17 @@ function getLiveEspnData() {
   output.unshift(headers);
   output = output.map(row => row.slice(1));
 
-  // 7. Write to Sheet
-  var espnApiSheet = masterSpreadsheet.getSheetByName("ESPN API");
-  espnApiSheet.getRange(3, 1, output.length, output[0].length).setValues(output);
-
+  // 7. Write to Sheet (both Weekly Standings and Season Standings directly,
+  //    avoiding fragile cross-sheet IMPORTRANGE caching/Loading hangs)
   var nowString = Utilities.formatDate(nowDateObj, "America/New_York", "MM/dd/yyyy h:mm:ss a z");
-  espnApiSheet.getRange("B1").setValue(nowString);
+  var espnApiSheet = masterSpreadsheet.getSheetByName("ESPN API");
+  writeEspnApiSheet_(espnApiSheet, output, nowString);
+
+  var standingsSpreadsheet = SpreadsheetApp.openById(STANDINGS_SHEET_ID);
+  var standingsApiSheet = standingsSpreadsheet.getSheetByName("ESPN API");
+  if (standingsApiSheet) {
+    writeEspnApiSheet_(standingsApiSheet, output, nowString);
+  }
 
   return {
     ok: true,
@@ -148,4 +153,24 @@ function getLiveEspnData() {
     numGames: events.length,
     earliestGameDate: earliestGameDate
   };
+}
+
+// Writes the ESPN API header/game rows (starting at A3) and timestamp (B1),
+// clearing any legacy IMPORTRANGE formula in A1 and any trailing rows left over
+// from a previous week with more games.
+function writeEspnApiSheet_(sheet, output, nowString) {
+  if (!sheet || !output || output.length === 0) return;
+
+  if (sheet.getRange("A1").getFormula() !== "") {
+    sheet.clearContents();
+  } else {
+    var existingLastRow = sheet.getLastRow();
+    var targetLastRow = 2 + output.length;
+    if (existingLastRow > targetLastRow) {
+      sheet.getRange(targetLastRow + 1, 1, existingLastRow - targetLastRow, sheet.getMaxColumns()).clearContent();
+    }
+  }
+
+  sheet.getRange(3, 1, output.length, output[0].length).setValues(output);
+  sheet.getRange("B1").setValue(nowString);
 }

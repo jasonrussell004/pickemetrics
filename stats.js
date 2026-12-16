@@ -436,7 +436,7 @@ function getSeasonStatsData_(forceRefresh) {
     var lastCol = sheet.getLastColumn();
     if (lastRow < 4 || lastCol < 4) return;
 
-    var isFinalized = sheet.getRange(3, 1).getFormula() === "";
+    var isFinalized = isWeeklyTabFrozen_(sheet);
     var range = sheet.getRange(1, 1, lastRow, lastCol);
 
     snapshots.push({

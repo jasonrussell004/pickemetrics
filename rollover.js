@@ -148,9 +148,174 @@ function fetchWeekCompletionStatus_(year, seasonType, week) {
   }
 }
 
-// Verifies that the active weekly tab in STANDINGS_SHEET_ID has finished
-// evaluating its IMPORTRANGE before updateMasterSheet() freezes it into
-// static values. Returns { ready, reason }.
+// Pure parity verifier comparing Weekly Standings vs Season Standings
+// (both the active week's player scores/perfect scores and the ESPN API
+// game statuses/winners used by conditional formatting).
+//
+// masterStandingsRows / standingsTabRows: 2D arrays of [Name, Score, Perfect Score]
+// masterEspnRows / standingsEspnRows: 2D arrays of [Away, Home, AwayScore, HomeScore, Status, Winner, Loser]
+function compareStandingsParity_(masterStandingsRows, standingsTabRows, masterEspnRows, standingsEspnRows) {
+  function extractPlayers(rows, label) {
+    var players = [];
+    for (var i = 0; i < (rows || []).length; i++) {
+      var row = rows[i] || [];
+      var name = String(row[0] === null || row[0] === undefined ? "" : row[0]).trim();
+      if (!name) continue;
+      if (isErrorOrLoadingCell_(name)) {
+        return { ok: false, reason: label + " has an error/loading player cell (" + name + ")." };
+      }
+      var scoreStr = String(row[1] === null || row[1] === undefined ? "" : row[1]).trim();
+      var perfectStr = String(row[2] === null || row[2] === undefined ? "" : row[2]).trim();
+      if (!scoreStr || isErrorOrLoadingCell_(scoreStr) || !perfectStr || isErrorOrLoadingCell_(perfectStr)) {
+        return { ok: false, reason: label + " has an error/loading score for " + name + "." };
+      }
+      var score = Number(scoreStr);
+      var perfect = Number(perfectStr);
+      if (isNaN(score) || isNaN(perfect)) {
+        return { ok: false, reason: label + " has a non-numeric score for " + name + " (" + scoreStr + "/" + perfectStr + ")." };
+      }
+      players.push({ name: name, score: score, perfect: perfect });
+    }
+    return { ok: true, players: players };
+  }
+
+  var masterPlayersRes = extractPlayers(masterStandingsRows, "Weekly Standings");
+  if (!masterPlayersRes.ok) return { ready: false, reason: masterPlayersRes.reason };
+  if (masterPlayersRes.players.length === 0) {
+    return { ready: false, reason: "Weekly Standings has no player rows." };
+  }
+
+  var tabPlayersRes = extractPlayers(standingsTabRows, "Season Standings");
+  if (!tabPlayersRes.ok) return { ready: false, reason: tabPlayersRes.reason };
+  if (tabPlayersRes.players.length !== masterPlayersRes.players.length) {
+    return {
+      ready: false,
+      stale: true,
+      reason: "Season Standings player count (" + tabPlayersRes.players.length +
+        ") does not match Weekly Standings (" + masterPlayersRes.players.length + ")."
+    };
+  }
+
+  for (var p = 0; p < masterPlayersRes.players.length; p++) {
+    var mp = masterPlayersRes.players[p];
+    var tp = tabPlayersRes.players[p];
+    if (mp.name !== tp.name ||
+        Math.abs(mp.score - tp.score) > 1e-6 ||
+        Math.abs(mp.perfect - tp.perfect) > 1e-6) {
+      return {
+        ready: false,
+        stale: true,
+        reason: "Season Standings row " + (p + 1) + " (" + tp.name + " " +
+          tp.score.toFixed(3) + "/" + tp.perfect.toFixed(3) +
+          ") does not match Weekly Standings (" + mp.name + " " +
+          mp.score.toFixed(3) + "/" + mp.perfect.toFixed(3) + ")."
+      };
+    }
+  }
+
+  function extractGames(rows, label) {
+    var games = [];
+    for (var i = 0; i < (rows || []).length; i++) {
+      var row = rows[i] || [];
+      var away = String(row[0] === null || row[0] === undefined ? "" : row[0]).trim();
+      if (!away) continue;
+      if (isErrorOrLoadingCell_(away)) {
+        return { ok: false, reason: label + " ESPN API has an error/loading cell (" + away + ")." };
+      }
+      var home = String(row[1] === null || row[1] === undefined ? "" : row[1]).trim();
+      var status = String(row[4] === null || row[4] === undefined ? "" : row[4]).trim();
+      var winner = String(row[5] === null || row[5] === undefined ? "" : row[5]).trim();
+      var loser = String(row[6] === null || row[6] === undefined ? "" : row[6]).trim();
+      games.push({ away: away, home: home, status: status, winner: winner, loser: loser });
+    }
+    return { ok: true, games: games };
+  }
+
+  var masterGamesRes = extractGames(masterEspnRows, "Weekly Standings");
+  if (!masterGamesRes.ok) return { ready: false, reason: masterGamesRes.reason };
+  if (masterGamesRes.games.length === 0) {
+    return { ready: false, reason: "Weekly Standings ESPN API has no games." };
+  }
+
+  var standingsGamesRes = extractGames(standingsEspnRows, "Season Standings");
+  if (!standingsGamesRes.ok) return { ready: false, reason: standingsGamesRes.reason };
+  if (standingsGamesRes.games.length !== masterGamesRes.games.length) {
+    return {
+      ready: false,
+      stale: true,
+      reason: "Season Standings ESPN API game count (" + standingsGamesRes.games.length +
+        ") does not match Weekly Standings (" + masterGamesRes.games.length + ")."
+    };
+  }
+
+  for (var g = 0; g < masterGamesRes.games.length; g++) {
+    var mg = masterGamesRes.games[g];
+    var sg = standingsGamesRes.games[g];
+    if (!sg.status || sg.status === "Not Started" || !sg.winner) {
+      return {
+        ready: false,
+        stale: true,
+        reason: "Season Standings ESPN API game " + (g + 1) + " (" + sg.away + " @ " + sg.home +
+          ") is not final (" + (sg.status || "blank") + ")."
+      };
+    }
+    if (mg.away !== sg.away ||
+        mg.home !== sg.home ||
+        mg.status !== sg.status ||
+        mg.winner !== sg.winner ||
+        mg.loser !== sg.loser) {
+      return {
+        ready: false,
+        stale: true,
+        reason: "Season Standings ESPN API game " + (g + 1) + " (" + sg.away + " @ " + sg.home +
+          ": " + sg.status + "/" + sg.winner + ") does not match Weekly Standings (" +
+          mg.status + "/" + mg.winner + ")."
+      };
+    }
+  }
+
+  return { ready: true, reason: "Synced and verified." };
+}
+
+// Toggles the case of range strings inside an IMPORTRANGE formula to bust
+// Google Sheets' cross-sheet cache if any legacy IMPORTRANGE formula remains.
+function toggleImportRangeCase_(formula) {
+  if (!formula || formula.toUpperCase().indexOf("IMPORTRANGE") === -1) {
+    return formula;
+  }
+  return formula.replace(/("[^"]*![^"]*")/g, function(quotedRange) {
+    var bangIdx = quotedRange.indexOf("!");
+    var sheetPart = quotedRange.slice(0, bangIdx + 1);
+    var cellPart = quotedRange.slice(bangIdx + 1);
+    var toggled = /[A-Z]/.test(cellPart) ? cellPart.toLowerCase() : cellPart.toUpperCase();
+    return sheetPart + toggled;
+  });
+}
+
+// Nudges any legacy IMPORTRANGE formulas in Season Standings if present.
+function nudgeStandingsImportRange_(standingsSpreadsheet, lastWeekSheet) {
+  var nudged = false;
+  var targets = [];
+  if (lastWeekSheet) targets.push(lastWeekSheet.getRange(3, 1));
+  var apiSheet = standingsSpreadsheet ? standingsSpreadsheet.getSheetByName("ESPN API") : null;
+  if (apiSheet) targets.push(apiSheet.getRange("A1"));
+
+  targets.forEach(function(cell) {
+    var formula = cell.getFormula();
+    if (formula && formula.toUpperCase().indexOf("IMPORTRANGE") !== -1) {
+      var updated = toggleImportRangeCase_(formula);
+      if (updated !== formula) {
+        cell.setFormula(updated);
+        nudged = true;
+      }
+    }
+  });
+  return nudged;
+}
+
+// Verifies that the active weekly tab and ESPN API tab in STANDINGS_SHEET_ID
+// are loaded, error-free, and match MASTER_SHEET_ID before updateMasterSheet()
+// freezes the tab into static values. Returns { ready, stale?, reason }.
 function isStandingsSheetReadyToFreeze_() {
   var standingsSpreadsheet = SpreadsheetApp.openById(STANDINGS_SHEET_ID);
   var sheets = standingsSpreadsheet.getSheets();
@@ -159,10 +324,9 @@ function isStandingsSheetReadyToFreeze_() {
   }
 
   var lastWeekSheet = sheets[sheets.length - 1];
-  var headerCell = lastWeekSheet.getRange(3, 1);
 
-  // Already frozen (no formula in A3) -> safe to copy/advance.
-  if (headerCell.getFormula() === "") {
+  // Already frozen (no formula in A3 and no active conditional formatting) -> safe to advance.
+  if (isWeeklyTabFrozen_(lastWeekSheet)) {
     return { ready: true, reason: "Already frozen." };
   }
 
@@ -170,21 +334,57 @@ function isStandingsSheetReadyToFreeze_() {
   var headerVal = String(sample[0][0] || "").trim();
   var firstPlayerName = String(sample[1][1] || "").trim();
 
-  if (!headerVal || headerVal === "Loading..." || headerVal.charAt(0) === "#") {
+  if (!headerVal || isErrorOrLoadingCell_(headerVal)) {
     return {
       ready: false,
       reason: lastWeekSheet.getName() + "!A3 is not ready (" + (headerVal || "blank") + ")."
     };
   }
 
-  if (!firstPlayerName || firstPlayerName === "Loading..." || firstPlayerName.charAt(0) === "#") {
+  if (!firstPlayerName || isErrorOrLoadingCell_(firstPlayerName)) {
     return {
       ready: false,
       reason: lastWeekSheet.getName() + "!B4 is not ready (" + (firstPlayerName || "blank") + ")."
     };
   }
 
-  return { ready: true, reason: "Loaded." };
+  var standingsApiSheet = standingsSpreadsheet.getSheetByName("ESPN API");
+  if (!standingsApiSheet) {
+    return { ready: false, reason: "Season Standings is missing the ESPN API tab." };
+  }
+  var apiA1 = String(standingsApiSheet.getRange("A1").getDisplayValue() || "").trim();
+  if (isErrorOrLoadingCell_(apiA1)) {
+    return { ready: false, reason: "Season Standings ESPN API!A1 is not ready (" + apiA1 + ")." };
+  }
+
+  var masterSpreadsheet = SpreadsheetApp.openById(MASTER_SHEET_ID);
+  var masterStandingsSheet = masterSpreadsheet.getSheetByName("Standings");
+  var masterApiSheet = masterSpreadsheet.getSheetByName("ESPN API");
+  if (!masterStandingsSheet || !masterApiSheet) {
+    return { ready: false, reason: "Weekly Standings is missing Standings or ESPN API tab." };
+  }
+
+  var masterLastRow = masterStandingsSheet.getLastRow();
+  var masterRows = masterLastRow >= 4
+    ? masterStandingsSheet.getRange(4, 2, masterLastRow - 3, 3).getDisplayValues()
+    : [];
+
+  var tabLastRow = lastWeekSheet.getLastRow();
+  var tabRows = tabLastRow >= 4
+    ? lastWeekSheet.getRange(4, 2, tabLastRow - 3, 3).getDisplayValues()
+    : [];
+
+  var masterApiLastRow = masterApiSheet.getLastRow();
+  var masterEspnRows = masterApiLastRow >= 4
+    ? masterApiSheet.getRange(4, 3, masterApiLastRow - 3, 7).getDisplayValues()
+    : [];
+
+  var standingsApiLastRow = standingsApiSheet.getLastRow();
+  var standingsEspnRows = standingsApiLastRow >= 4
+    ? standingsApiSheet.getRange(4, 3, standingsApiLastRow - 3, 7).getDisplayValues()
+    : [];
+
+  return compareStandingsParity_(masterRows, tabRows, masterEspnRows, standingsEspnRows);
 }
 
 // Verifies that MASTER_SHEET_ID's Standings tab has no formula errors in
@@ -295,26 +495,49 @@ function checkWeeklyRollover() {
       SpreadsheetApp.flush();
       pendingScoreAndMaxRank();
       SpreadsheetApp.flush();
+      syncActiveWeekToStandings_();
+      SpreadsheetApp.flush();
       seasonStandings();
       SpreadsheetApp.flush();
 
       if (isMasterStandingsClean_()) {
         setConfigValues_({
           LAST_FINALIZED_WEEK: ctx.weekKey,
-          LAST_STATUS: ctx.weekName + " finalized; will roll over on next tick once IMPORTRANGE settles."
+          LAST_STATUS: ctx.weekName + " finalized; will roll over on next tick once Season Standings settles."
         });
       } else {
         Logger.log("checkWeeklyRollover: Master Standings still evaluating formulas; will retry next tick.");
       }
-      // Return now so Season Standings IMPORTRANGE has time to propagate
-      // before the next tick freezes it (also keeps execution well under 6 min).
+      // Return now so conditional formatting finishes painting against the final
+      // ESPN API data before the next tick freezes it (also keeps runs < 6 min).
       return;
     }
 
-    // 4. Verify Season Standings' IMPORTRANGE tab is loaded and error-free.
+    // 4. Verify Season Standings' active week tab and ESPN API match Weekly Standings
+    //    before freezing. If stale/out-of-sync, re-sync directly and wait one tick
+    //    so conditional-format pick colors settle before getBackgrounds() snapshots them.
     var freezeCheck = isStandingsSheetReadyToFreeze_();
     if (!freezeCheck.ready) {
-      var freezeWaitMsg = "Waiting for Season Standings to finish loading before rollover: " + freezeCheck.reason;
+      Logger.log("checkWeeklyRollover: Season Standings not ready (" + freezeCheck.reason + "); re-syncing directly.");
+      getLiveEspnData();
+      SpreadsheetApp.flush();
+      pendingScoreAndMaxRank();
+      SpreadsheetApp.flush();
+      var syncResult = syncActiveWeekToStandings_();
+      SpreadsheetApp.flush();
+      seasonStandings();
+      SpreadsheetApp.flush();
+
+      if (!syncResult.ok) {
+        var ss = SpreadsheetApp.openById(STANDINGS_SHEET_ID);
+        var sheets = ss.getSheets();
+        if (sheets.length > 0) {
+          nudgeStandingsImportRange_(ss, sheets[sheets.length - 1]);
+          SpreadsheetApp.flush();
+        }
+      }
+
+      var freezeWaitMsg = "Re-synced Season Standings (" + freezeCheck.reason + "); will verify and roll over on next tick.";
       Logger.log("checkWeeklyRollover: " + freezeWaitMsg);
       updateRolloverStatus_(config, freezeWaitMsg);
       return;
@@ -385,9 +608,11 @@ function checkWeeklyRollover() {
     syncDiscussionTabs();
     var formSummary = generateForm(scheduleResult.schedule);
 
-    // Populate ESPN API immediately for the new week so sheets aren't blank
-    // until the next automatedScripts() tick.
+    // Populate ESPN API and active week headers immediately for the new week
+    // so sheets aren't blank until the next automatedScripts() tick.
     getLiveEspnData();
+    SpreadsheetApp.flush();
+    syncActiveWeekToStandings_();
     SpreadsheetApp.flush();
 
     var freshConfig = getConfig_(true);

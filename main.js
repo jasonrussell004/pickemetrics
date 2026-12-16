@@ -36,6 +36,8 @@ function main() {
     generateForm(schedule);
     getLiveEspnData();
     SpreadsheetApp.flush();
+    syncActiveWeekToStandings_();
+    SpreadsheetApp.flush();
 
     if (config.NOTIFY_SUBSCRIBERS && config.LAST_NOTIFIED_WEEK !== ctx.weekKey) {
       sendWeeklyPickReminder();
@@ -70,6 +72,8 @@ function automatedScripts() {
     // the fresh ESPN API scores before pendingScoreAndMaxRank() reads them.
     SpreadsheetApp.flush();
     pendingScoreAndMaxRank();
+    SpreadsheetApp.flush();
+    syncActiveWeekToStandings_();
     SpreadsheetApp.flush();
     seasonStandings();
     SpreadsheetApp.flush();
